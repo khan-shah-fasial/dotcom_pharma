@@ -78,6 +78,16 @@ class MeasurementPointsController extends Controller
      */
     public function destroy($id)
     {
+        $point = MeasurementPoint::findOrFail($id);
+
+        $inUse = \App\Support\MasterGuard::usage([
+            'size_chart_details' => [translate('size chart rows'), fn ($query) => $query->where('measurement_point_id', $point->id)],
+        ]);
+        if ($inUse !== []) {
+            flash(translate('This measurement point is still in use and was not deleted') . ': ' . implode(', ', $inUse) . '.')->error();
+            return redirect()->route('measurement-points.index');
+        }
+
         MeasurementPoint::destroy($id);
         flash(translate('Measurement Point has been deleted successfully'))->success();
         return redirect()->route('measurement-points.index');

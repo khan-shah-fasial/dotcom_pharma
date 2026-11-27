@@ -14,6 +14,8 @@ use CoreComponentRepository;
 use Str;
 
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Facades\DB;
+use App\Support\MasterGuard;
 
 class AttributeController extends Controller
 {
@@ -62,8 +64,13 @@ class AttributeController extends Controller
      */
     public function store(Request $request)
     {
+        if ($error = $this->attributeNameError($request)) {
+            flash($error)->error();
+            return back()->withInput();
+        }
+
         $attribute = new Attribute;
-        $attribute->name = $request->name;
+        $attribute->name = trim((string) $request->name);
         $attribute->save();
 
         $attribute_translation = AttributeTranslation::firstOrNew(['lang' => env('DEFAULT_LANGUAGE'), 'attribute_id' => $attribute->id]);
@@ -113,8 +120,12 @@ class AttributeController extends Controller
     public function update(Request $request, $id)
     {
         $attribute = Attribute::findOrFail($id);
+        if ($error = $this->attributeNameError($request, $attribute)) {
+            flash($error)->error();
+            return back()->withInput();
+        }
         if($request->lang == env("DEFAULT_LANGUAGE")){
-          $attribute->name = $request->name;
+          $attribute->name = trim((string) $request->name);
         }
         $attribute->save();
 
@@ -136,10 +147,20 @@ class AttributeController extends Controller
     {
         $attribute = Attribute::findOrFail($id);
 
+        // Products keep the attribute id in their options, and deleting an
+        // attribute used to leave all its values behind as orphans.
+        $inUse = $this->attributeUsage($attribute);
+        if ($inUse !== []) {
+            flash(translate('This attribute is still in use and was not deleted') . ': ' . implode(', ', $inUse) . '.')->error();
+            return redirect()->route('attributes.index');
+        }
+
         foreach ($attribute->attribute_translations as $key => $attribute_translation) {
             $attribute_translation->delete();
         }
 
+        DB::table('attribute_category')->where('attribute_id', $attribute->id)->delete();
+        AttributeValue::where('attribute_id', $attribute->id)->delete();
         Attribute::destroy($id);
         flash(translate('Attribute has been deleted successfully'))->success();
         return redirect()->route('attributes.index');
@@ -159,6 +180,11 @@ class AttributeController extends Controller
         if ($validator->fails()) {
             flash(translate('Only letters, numbers, en dash (–), underscore (_), and ampersand (&) are allowed. No spaces or hyphens (-).'))->error();
             return back();
+        }
+
+        if ($this->valueTaken((int) $request->attribute_id, (string) $request->value)) {
+            flash(translate('This value already exists for this attribute'))->error();
+            return back()->withInput();
         }
 
         $attribute_value = new AttributeValue;
@@ -201,6 +227,16 @@ class AttributeController extends Controller
 
         $attribute_value = AttributeValue::findOrFail($id);
         $oldValue = $attribute_value->value;
+
+        // A value is renamed inside its own attribute only; products store it per attribute.
+        if ((int) $request->attribute_id !== (int) $attribute_value->attribute_id) {
+            flash(translate('A value cannot be moved to another attribute. Add it there instead.'))->error();
+            return back();
+        }
+        if ($this->valueTaken((int) $attribute_value->attribute_id, (string) $request->value, $attribute_value->id)) {
+            flash(translate('This value already exists for this attribute'))->error();
+            return back();
+        }
 
         Log::info('Attribute value found', [
             'attribute_id' => $attribute_value->attribute_id,
@@ -396,6 +432,13 @@ class AttributeController extends Controller
     public function destroy_attribute_value($id)
     {
         $attribute_values = AttributeValue::findOrFail($id);
+
+        $inUse = $this->valueUsage($attribute_values);
+        if ($inUse !== []) {
+            flash(translate('This attribute value is still in use and was not deleted') . ': ' . implode(', ', $inUse) . '.')->error();
+            return redirect()->route('attributes.show', $attribute_values->attribute_id);
+        }
+
         AttributeValue::destroy($id);
         
         flash(translate('Attribute value has been deleted successfully'))->success();
@@ -463,11 +506,100 @@ class AttributeController extends Controller
     
     public function destroy_color($id)
     {
+        $color = Color::findOrFail($id);
+
+        $code = strtoupper(ltrim((string) $color->code, '#'));
+        $inUse = MasterGuard::usage([
+            'products' => [translate('products'), fn ($query) => $query->where('colors', 'like', '%#' . $code . '%')],
+            'product_stocks' => [translate('product variants'), fn ($query) => $query->where('id_variant', 'like', 'color_' . $code . '%')],
+        ]);
+        if ($inUse !== []) {
+            flash(translate('This color is still in use and was not deleted') . ': ' . implode(', ', $inUse) . '.')->error();
+            return redirect()->route('colors');
+        }
+
         Color::destroy($id);
         
         flash(translate('Color has been deleted successfully'))->success();
         return redirect()->route('colors');
 
     }
-    
+
+    private function attributeNameError(Request $request, ?Attribute $attribute = null): ?string
+    {
+        $name = trim((string) $request->name);
+        if ($name === '') {
+            return translate('Attribute name is required');
+        }
+        if (mb_strlen($name) > 255) {
+            return translate('Attribute name can be at most 255 characters');
+        }
+        if (!$attribute || $request->lang == env('DEFAULT_LANGUAGE')) {
+            $taken = Attribute::whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($name)])
+                ->when($attribute, fn ($query) => $query->where('id', '!=', $attribute->id))
+                ->exists();
+            if ($taken) {
+                return translate('An attribute with this name already exists');
+            }
+        }
+
+        return null;
+    }
+
+    private function valueTaken(int $attributeId, string $value, $ignoreId = null): bool
+    {
+        return AttributeValue::where('attribute_id', $attributeId)
+            ->whereRaw('LOWER(TRIM(value)) = ?', [mb_strtolower(trim($value))])
+            ->when($ignoreId, fn ($query) => $query->where('id', '!=', $ignoreId))
+            ->exists();
+    }
+
+    private function attributeUsage(Attribute $attribute): array
+    {
+        $id = (string) $attribute->id;
+        $usage = MasterGuard::usage([
+            'products' => [translate('products'), fn ($query) => $query->where(function ($inner) use ($id) {
+                $inner->where('attributes', 'like', '%"' . $id . '"%')
+                    ->orWhere('choice_options', 'like', '%"attribute_id":"' . $id . '"%')
+                    ->orWhere('choice_options', 'like', '%"attribute_id":' . $id . ',%');
+            })],
+        ]);
+
+        $valueIds = AttributeValue::where('attribute_id', $attribute->id)->pluck('id')->all();
+        if ($valueIds !== []) {
+            $usage = array_merge($usage, MasterGuard::usage([
+                'size_chart_details' => [translate('size chart rows'), fn ($query) => $query->whereIn('attribute_value_id', $valueIds)],
+            ]));
+        }
+
+        return $usage;
+    }
+
+    private function valueUsage(AttributeValue $value): array
+    {
+        $attributeId = (int) $value->attribute_id;
+        $text = (string) $value->value;
+        $products = Product::whereNotNull('choice_options')
+            ->where('choice_options', 'like', '%' . str_replace(['%', '_'], ['\%', '\_'], json_encode($text, JSON_UNESCAPED_UNICODE)) . '%')
+            ->get(['id', 'choice_options'])
+            ->filter(function ($product) use ($attributeId, $text) {
+                foreach ((array) json_decode($product->choice_options, true) as $option) {
+                    $optionAttribute = (int) ($option['attribute_id'] ?? ($option['attribute_at'] ?? 0));
+                    if ($optionAttribute === $attributeId && in_array($text, (array) ($option['values'] ?? []), true)) {
+                        return true;
+                    }
+                }
+
+                return false;
+            })
+            ->count();
+
+        $usage = $products > 0 ? [$products . ' ' . translate('products')] : [];
+        $valueId = (string) $value->id;
+
+        return array_merge($usage, MasterGuard::usage([
+            'product_stocks' => [translate('product variants'), fn ($query) => $query->whereRaw("CONCAT('-', id_variant, '-') LIKE ?", ['%-' . $valueId . '-%'])],
+            'size_chart_details' => [translate('size chart rows'), fn ($query) => $query->where('attribute_value_id', $value->id)],
+        ]));
+    }
 }
