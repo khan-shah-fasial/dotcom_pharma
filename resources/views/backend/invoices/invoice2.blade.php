@@ -254,7 +254,8 @@
 
     $stateBusiness = optional($userDetails?->businessState)->name
         ?: ($billing->state ?? optional($userDetails?->personalState)->name);
-    $isMaharashtra = $stateBusiness && strcasecmp(trim((string) $stateBusiness), 'maharashtra') === 0;
+    // CGST + SGST only when the customer is in the issuing company's state (was hard-coded Maharashtra).
+    $isMaharashtra = \App\Support\GstState::isIntraState($stateBusiness, \App\Support\GstState::sellerStateName($issuingCompany ?? null));
 
     $dl1 = $userDetails?->d_l_no_1 ?: $userDetails?->dl1;
     $dl2 = $userDetails?->d_l_no_2 ?: $userDetails?->dl2;

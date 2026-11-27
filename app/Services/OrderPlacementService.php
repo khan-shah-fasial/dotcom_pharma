@@ -20,6 +20,7 @@ use App\Models\Transport;
 use App\Models\Airport;
 use App\Models\SeaPort;
 use App\Support\DocumentType;
+use App\Support\GstState;
 use App\Support\InvoiceType;
 use App\Support\ShippingPath;
 use App\Models\User;
@@ -1078,7 +1079,12 @@ class OrderPlacementService
         return round(max(0, $discountedPrice), 3);
     }
 
-    protected function isMaharashtraCustomer(?User $customer, ?Request $request = null): bool
+    /**
+     * CGST + SGST when the customer is in the same state as the billing
+     * company, IGST otherwise. Our state used to be hard-coded as Maharashtra;
+     * it now comes from the company picked on the order (GstState::sellerStateName).
+     */
+    protected function isIntraStateCustomer(?User $customer, ?Request $request = null): bool
     {
         $userDetails = $customer?->user_details;
         $billingState = null;
@@ -1089,7 +1095,12 @@ class OrderPlacementService
         $stateBusiness = optional($userDetails?->businessState)->name
             ?: ($billingState ?: optional($userDetails?->personalState)->name);
 
-        return $stateBusiness && strcasecmp(trim((string) $stateBusiness), 'maharashtra') === 0;
+        $billingCompany = null;
+        if ($request && $request->filled('company_id')) {
+            $billingCompany = \App\Models\Company::with('state')->find($request->integer('company_id'));
+        }
+
+        return GstState::isIntraState($stateBusiness, GstState::sellerStateName($billingCompany));
     }
 
     protected function splitInvoice2Discount(?Product $product, ?ProductBatch $batch, float $rate, float $gap): array
@@ -1171,7 +1182,7 @@ class OrderPlacementService
             ->map(fn ($row) => collect($row['allocations'] ?? [])->sum('quantity'))
             ->all();
 
-        $isMaharashtra = $this->isMaharashtraCustomer($customer, $request);
+        $isMaharashtra = $this->isIntraStateCustomer($customer, $request);
 
         $subtotal = 0;
         $tax = 0;
@@ -1417,7 +1428,8 @@ class OrderPlacementService
 
         return [
             'lines' => $summaryLines,
-            'is_maharashtra' => $isMaharashtra,
+            'is_maharashtra' => $isMaharashtra, // kept for older callers; true = intra-state
+            'is_intra_state' => $isMaharashtra,
             'subtotal' => round($productSubtotal, 3),
             'net_product_subtotal' => round($subtotal, 3),
             'tax' => round($taxTotal, 3),

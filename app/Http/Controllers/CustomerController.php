@@ -956,6 +956,18 @@ class CustomerController extends Controller
             // Temporary create flow: only account number, name, email, and phone are required.
         });
 
+        // GSTIN must be a real GSTIN and match the business state: the state decides
+        // CGST + SGST or IGST on every order and invoice.
+        $validator->after(function ($validator) use ($request) {
+            $problem = \App\Support\GstState::gstinProblem(
+                $request->input('gst_no'),
+                \App\Support\GstState::stateNameById($request->input('state_id_business'))
+            );
+            if ($problem) {
+                $validator->errors()->add('gst_no', $problem);
+            }
+        });
+
         if ($validator->fails()) {
             if ($request->ajax()) {
                 return response()->json(['errors' => $validator->errors()], 422);
@@ -1435,6 +1447,21 @@ class CustomerController extends Controller
             'refundable' => ['nullable', 'boolean'],
             // 'phone_business'       => ['nullable'],
         ]);
+        // Only re-check the GSTIN when it or the business state changes, so an
+        // old bad GSTIN doesn't block unrelated edits; a new one must be right.
+        $validator->after(function ($validator) use ($request, $details) {
+            $gstin = \App\Support\GstState::normalizeGstin($request->input('gst_no', $details->gst_no));
+            $stateId = $request->input('state_id_business', $details->state_id_business);
+            $changed = $gstin !== \App\Support\GstState::normalizeGstin($details->gst_no)
+                || (int) $stateId !== (int) $details->state_id_business;
+            if (!$changed) {
+                return;
+            }
+            $problem = \App\Support\GstState::gstinProblem($gstin, \App\Support\GstState::stateNameById($stateId));
+            if ($problem) {
+                $validator->errors()->add('gst_no', $problem);
+            }
+        });
         if ($validator->fails()) {
             if ($request->ajax()) {
                 return response()->json(['errors' => $validator->errors()], 422);

@@ -308,3 +308,19 @@ Verified with `tests/Feature/LogisticsMasterGuardTest.php` (7 tests, all pass). 
 | F31 | 🔧 fixed + SQL | Measurement point delete is blocked while a size chart uses it. The SQL file deletes the 2 test size charts on deleted categories, plus any size chart rows pointing at deleted charts, points or values. Dry run on local, rolled back: 6 + 0 + 2 + 2 + 0 rows. |
 
 Verified with `tests/Feature/AttributeMasterGuardTest.php` (6 tests, all pass). Full suite: 132 tests; only the same 5 failures that also fail without these changes.
+
+### Fix round 4 (2026-11-27), branch `sabir/master-sync-gst-split`
+| # | Status | What changed |
+|---|--------|--------------|
+| F22 | 🔧 fixed | Our own state is no longer hard-coded as "Maharashtra" in order totals (`OrderPlacementService`) or the invoice (`invoice2`). New `App\Support\GstState::sellerStateName()` takes it from the billing company picked on Add Order (for the invoice, from the order code's company prefix). If there isn't one, it uses Company Configuration, then the DOTCOM PHARMA company, then Maharashtra. Storefront orders and today's DP orders split exactly as before. An order billed from a company in another state now splits correctly. State names are compared through GST codes and aliases, so Pondicherry = Puducherry. **Correction to F22:** for a Maharashtra seller, IGST to union-territory customers is *correct*. UTGST only applies when the seller is itself in a UT, so that part was not a bug. |
+| F35 | 🔧 fixed (new saves) + report | Admin business customer create, admin customer edit and storefront business registration now check the GSTIN: 15-character shape, a real state code, a correct check character, and a state code that matches the business state. On edit it's only re-checked when the GSTIN or business state changes, so old bad data doesn't block unrelated edits. **Corrected counts:** `sqlupdates/report_gstin_state_mismatch.sql` (read-only) finds **15 customers** whose real GSTIN state differs from their business state, **128** whose "GST number" isn't a GSTIN, and **3** with a GSTIN but no business state. Of the 128, 50 are just `29`, 72 are `B2CS` and 4 are `B2C`, all apparently placeholders for unregistered buyers, and they print on invoices as if they were GST numbers. My earlier count of "32 in Maharashtra with a non-27 GSTIN" was mostly those placeholders. |
+| F36 | 🔧 fixed (new saves) | Covered by the GSTIN check above. The checksum agrees with 344 of 353 well-formed local GSTINs; the other 9 have a wrong check character (likely typos). |
+| F45 | 🔧 partly | Company Configuration's state is now used when no billing company is given. The table is still empty locally, so filling it in (or leaving the DOTCOM PHARMA company's state correct) is what drives the split. |
+
+New findings while fixing:
+| # | Master | Check | Result | Note |
+|---|--------|-------|--------|------|
+| F48 | Invoice | Tax split stored? | ⚠️ | The CGST/SGST/IGST split isn't stored on the order. The invoice works it out again every time it's printed, from the customer's *current* state. If a customer's state is corrected later, invoices that were already issued would print a different split. That is risky for a tax document, so it's worth storing the split on the order. |
+| F49 | State master | Data | ⚠️ | Under India, the states list includes non-states: Kenmore, Narora, Natwar, Paschim Medinipur and Vaishali (city or district names). Ladakh is missing. |
+
+Verified with `tests/Feature/GstStateSplitTest.php` (4 tests) and `tests/Feature/InvoiceRenderSmokeTest.php` (the invoice PDF still renders; it runs in its own process because PDF rendering leaves global state behind). The tests caught one real bug before commit: PHP turns the key `'27'` into the integer 27, which would have rejected every valid GSTIN. Full suite: 137 tests; only the same 5 failures that also fail without these changes.
