@@ -7,6 +7,8 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\CategoryTranslation;
 use App\Models\User;
+use App\Models\TaxMaster;
+use App\Support\MasterGuard;
 use App\Utility\CategoryUtility;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -62,8 +64,19 @@ class CategoryController extends Controller
      */
     public function store(Request $request)
     {
+        if ($error = $this->formError($request)) {
+            flash($error)->error();
+            return back()->withInput();
+        }
+
+        $slug = MasterGuard::resolveSlug('categories', $request->slug, (string) $request->name);
+        if ($slug === null) {
+            flash(translate('This slug is already used by another category'))->error();
+            return back()->withInput();
+        }
+
         $category = new Category;
-        $category->name = $request->name;
+        $category->name = trim((string) $request->name);
         $category->order_level = 0;
         if($request->order_level != null) {
             $category->order_level = $request->order_level;
@@ -75,19 +88,14 @@ class CategoryController extends Controller
         $category->meta_title = $request->meta_title;
         $category->meta_description = $request->meta_description;
 
-        if ($request->parent_id != "0") {
-            $category->parent_id = $request->parent_id;
+        if ((int) $request->parent_id > 0) {
+            $category->parent_id = (int) $request->parent_id;
 
-            $parent = Category::find($request->parent_id);
+            $parent = Category::find($category->parent_id);
             $category->level = $parent->level + 1 ;
         }
 
-        if ($request->slug != null) {
-            $category->slug = preg_replace('/[^A-Za-z0-9\-]/', '', str_replace(' ', '-', $request->slug));
-        }
-        else {
-            $category->slug = preg_replace('/[^A-Za-z0-9\-]/', '', str_replace(' ', '-', $request->name)).'-'.Str::random(5);
-        }
+        $category->slug = $slug;
         if ($request->commision_rate != null) {
             $category->commision_rate = $request->commision_rate;
         }
@@ -97,7 +105,7 @@ class CategoryController extends Controller
         $category->attributes()->sync($request->filtering_attributes);
 
         $category_translation = CategoryTranslation::firstOrNew(['lang' => env('DEFAULT_LANGUAGE'), 'category_id' => $category->id]);
-        $category_translation->name = $request->name;
+        $category_translation->name = trim((string) $request->name);
         $category_translation->save();
 
         flash(translate('Category has been inserted successfully'))->success();
@@ -149,8 +157,19 @@ class CategoryController extends Controller
     public function update(Request $request, $id)
     {
         $category = Category::findOrFail($id);
+        if ($error = $this->formError($request, $category)) {
+            flash($error)->error();
+            return back()->withInput();
+        }
+
+        $slug = MasterGuard::resolveSlug('categories', $request->slug, (string) $request->name, $category->id);
+        if ($slug === null) {
+            flash(translate('This slug is already used by another category'))->error();
+            return back()->withInput();
+        }
+
         if($request->lang == env("DEFAULT_LANGUAGE")){
-            $category->name = $request->name;
+            $category->name = trim((string) $request->name);
         }
         if($request->order_level != null) {
             $category->order_level = $request->order_level;
@@ -164,10 +183,10 @@ class CategoryController extends Controller
 
         $previous_level = $category->level;
 
-        if ($request->parent_id != "0") {
-            $category->parent_id = $request->parent_id;
+        if ((int) $request->parent_id > 0) {
+            $category->parent_id = (int) $request->parent_id;
 
-            $parent = Category::find($request->parent_id);
+            $parent = Category::find($category->parent_id);
             $category->level = $parent->level + 1 ;
         }
         else{
@@ -182,12 +201,7 @@ class CategoryController extends Controller
         //     CategoryUtility::move_level_up($category->id);
         // }
 
-        if ($request->slug != null) {
-            $category->slug = strtolower($request->slug);
-        }
-        else {
-            $category->slug = preg_replace('/[^A-Za-z0-9\-]/', '', str_replace(' ', '-', $request->name)).'-'.Str::random(5);
-        }
+        $category->slug = $slug;
 
 
         if ($request->commision_rate != null) {
@@ -202,7 +216,7 @@ class CategoryController extends Controller
         $category->attributes()->sync($request->filtering_attributes);
 
         $category_translation = CategoryTranslation::firstOrNew(['lang' => $request->lang, 'category_id' => $category->id]);
-        $category_translation->name = $request->name;
+        $category_translation->name = trim((string) $request->name);
         $category_translation->save();
 
         Cache::forget('featured_categories');
@@ -219,6 +233,15 @@ class CategoryController extends Controller
     public function destroy($id)
     {
         $category = Category::findOrFail($id);
+
+        // Products, discounts, tax rules and companies point at categories by
+        // id. Deleting one still in use left those rows pointing at nothing.
+        $inUse = $this->categoryUsage($category);
+        if ($inUse !== []) {
+            flash(translate('This category is still in use and was not deleted') . ': ' . implode(', ', $inUse) . '.')->error();
+            return redirect()->route('categories.index');
+        }
+
         $category->attributes()->detach();
 
         // Category Translations Delete
@@ -226,16 +249,72 @@ class CategoryController extends Controller
             $category_translation->delete();
         }
 
-        foreach (Product::where('category_id', $category->id)->get() as $product) {
-            $product->category_id = null;
-            $product->save();
-        }
-
         CategoryUtility::delete_category($id);
         Cache::forget('featured_categories');
 
         flash(translate('Category has been deleted successfully'))->success();
         return redirect()->route('categories.index');
+    }
+
+    private function formError(Request $request, ?Category $category = null): ?string
+    {
+        $name = trim((string) $request->name);
+        if ($name === '') {
+            return translate('Category name is required');
+        }
+        if (mb_strlen($name) > 50) {
+            return translate('Category name can be at most 50 characters');
+        }
+        if (!MasterGuard::wholeNumberOrBlank($request->order_level)) {
+            return translate('Ordering number must be a whole number of 0 or more');
+        }
+        if (!MasterGuard::percentOrBlank($request->commision_rate)) {
+            return translate('Commission rate must be between 0 and 100');
+        }
+
+        $parentId = (int) ($request->parent_id ?? 0);
+        if ($parentId > 0) {
+            if (!Category::whereKey($parentId)->exists()) {
+                return translate('The selected parent category no longer exists');
+            }
+            if ($category && ($parentId === (int) $category->id || in_array($parentId, CategoryUtility::children_ids($category->id)))) {
+                return translate('A category cannot be placed under itself or one of its own sub categories');
+            }
+        }
+
+        // The same name twice under one parent shows as two identical menu entries.
+        if (!$category || $request->lang == env('DEFAULT_LANGUAGE')) {
+            $duplicate = Category::where('parent_id', $parentId)
+                ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($name)])
+                ->when($category, fn ($query) => $query->where('id', '!=', $category->id))
+                ->exists();
+            if ($duplicate) {
+                return translate('A category with this name already exists under the same parent');
+            }
+        }
+
+        return null;
+    }
+
+    private function categoryUsage(Category $category): array
+    {
+        $id = (int) $category->id;
+        $usage = MasterGuard::usage([
+            'products' => [translate('products'), fn ($query) => $query->where('category_id', $id)],
+            'product_categories' => [translate('product category links'), fn ($query) => $query->where('category_id', $id)
+                ->whereExists(fn ($exists) => $exists->select(DB::raw(1))->from('products')->whereColumn('products.id', 'product_categories.product_id'))],
+            'discount_masters' => [translate('discount rows'), fn ($query) => $query->where('category_id', $id)],
+            'company_category' => [translate('companies'), fn ($query) => $query->where('category_id', $id)],
+            'size_charts' => [translate('size charts'), fn ($query) => $query->where('category_id', $id)],
+            'customer_products' => [translate('classified products'), fn ($query) => $query->where('category_id', $id)],
+        ]);
+
+        $taxRows = TaxMaster::countAppliedTo('category', $id);
+        if ($taxRows > 0) {
+            $usage[] = $taxRows . ' ' . translate('tax master rows');
+        }
+
+        return $usage;
     }
 
     public function updateFeatured(Request $request)

@@ -193,7 +193,7 @@ class DiscountMasterController extends Controller
         } elseif ($sortBy === 'variant') {
             $query->orderByRaw('(select variant from product_stocks where product_stocks.id = discount_masters.product_stock_id limit 1) ' . $dir);
         } elseif ($sortBy === 'batch') {
-            $query->orderByRaw("COALESCE((select batch from product_batches where product_batches.id = discount_masters.batch_id limit 1), (select name from categories where categories.id = discount_masters.category_id limit 1), (select name from groups where groups.id = discount_masters.group_id limit 1), (select name from users where users.id = discount_masters.customer_id limit 1)) " . $dir);
+            $query->orderByRaw("COALESCE((select batch from product_batches where product_batches.id = discount_masters.batch_id limit 1), (select name from categories where categories.id = discount_masters.category_id limit 1), (select name from `groups` where `groups`.id = discount_masters.group_id limit 1), (select name from users where users.id = discount_masters.customer_id limit 1)) " . $dir);
         } elseif ($sortBy === 'mfg_date') {
             $query->orderByRaw('COALESCE((select manufacturing_date from product_batches where product_batches.id = discount_masters.batch_id limit 1), (select manufacturing_date from product_batches where product_batches.product_stock_id = discount_masters.product_stock_id order by product_batches.id desc limit 1)) ' . $dir);
         }

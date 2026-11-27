@@ -208,7 +208,18 @@ class CompanyController extends Controller
     {
         $id = (int) $company->id;
         $checks = [
-            'products' => [translate('products'), fn ($query) => $query->where('marketed_by_id', $id)],
+            // A company can be on a product as marketer, manufacturer or importer;
+            // checking only the marketer let 44 manufacturer-only companies be deleted.
+            'products' => [translate('products'), function ($query) use ($id) {
+                $query->where(function ($inner) use ($id) {
+                    $inner->where('marketed_by_id', $id);
+                    foreach (['manufactured_by_ids', 'import_by_ids'] as $column) {
+                        if (\Illuminate\Support\Facades\Schema::hasColumn('products', $column)) {
+                            $inner->orWhereRaw('FIND_IN_SET(?, REPLACE(REPLACE(REPLACE(REPLACE(' . $column . ", '[', ''), ']', ''), '\"', ''), ' ', ''))", [$id]);
+                        }
+                    }
+                });
+            }],
             'brands' => [translate('brands'), fn ($query) => $query->where('company_id', $id)],
             'batch_masters' => [translate('batch / lot rows'), function ($query) use ($id) {
                 $query->where(function ($inner) use ($id) {

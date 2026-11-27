@@ -32,7 +32,7 @@
                     <div class="form-group row">
                         <label class="col-md-3 col-form-label">{{translate('Name')}} <i class="las la-language text-danger" title="{{translate('Translatable')}}"></i></label>
                         <div class="col-md-9">
-                            <input type="text" name="name" value="{{ $category->getTranslation('name', $lang) }}" class="form-control" id="name" placeholder="{{translate('Name')}}" required>
+                            <input type="text" name="name" value="{{ old('name', $category->getTranslation('name', $lang)) }}" class="form-control" id="name" placeholder="{{translate('Name')}}" maxlength="50" required>
                         </div>
                     </div>
                     <div class="form-group row">

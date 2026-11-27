@@ -8,6 +8,7 @@ use App\Models\BrandTranslation;
 use App\Models\Category;
 use App\Models\Company;
 use App\Models\Product;
+use App\Support\MasterGuard;
 use Illuminate\Support\Str;
 
 class BrandController extends Controller
@@ -126,24 +127,29 @@ class BrandController extends Controller
         $request->validate([
             'company_id' => ['nullable', 'integer', 'exists:companies,id'],
         ]);
+        if ($error = $this->formError($request)) {
+            flash($error)->error();
+            return back()->withInput();
+        }
+
+        $slug = MasterGuard::resolveSlug('brands', $request->slug, (string) $request->name);
+        if ($slug === null) {
+            flash(translate('This slug is already used by another brand'))->error();
+            return back()->withInput();
+        }
 
         $brand = new Brand;
         $brand->company_id = $request->company_id;
-        $brand->name = $request->name;
+        $brand->name = trim((string) $request->name);
         $brand->meta_title = $request->meta_title;
         $brand->meta_description = $request->meta_description;
-        if ($request->slug != null) {
-            $brand->slug = str_replace(' ', '-', $request->slug);
-        }
-        else {
-            $brand->slug = preg_replace('/[^A-Za-z0-9\-]/', '', str_replace(' ', '-', $request->name)).'-'.Str::random(5);
-        }
+        $brand->slug = $slug;
 
         $brand->logo = $request->logo;
         $brand->save();
 
         $brand_translation = BrandTranslation::firstOrNew(['lang' => env('DEFAULT_LANGUAGE'), 'brand_id' => $brand->id]);
-        $brand_translation->name = $request->name;
+        $brand_translation->name = trim((string) $request->name);
         $brand_translation->save();
 
         flash(translate('Brand has been inserted successfully'))->success();
@@ -191,23 +197,29 @@ class BrandController extends Controller
         ]);
 
         $brand = Brand::findOrFail($id);
+        if ($error = $this->formError($request, $brand)) {
+            flash($error)->error();
+            return back()->withInput();
+        }
+
+        $slug = MasterGuard::resolveSlug('brands', $request->slug, (string) $request->name, $brand->id);
+        if ($slug === null) {
+            flash(translate('This slug is already used by another brand'))->error();
+            return back()->withInput();
+        }
+
         $brand->company_id = $request->company_id;
         if($request->lang == env("DEFAULT_LANGUAGE")){
-            $brand->name = $request->name;
+            $brand->name = trim((string) $request->name);
         }
         $brand->meta_title = $request->meta_title;
         $brand->meta_description = $request->meta_description;
-        if ($request->slug != null) {
-            $brand->slug = strtolower($request->slug);
-        }
-        else {
-            $brand->slug = preg_replace('/[^A-Za-z0-9\-]/', '', str_replace(' ', '-', $request->name)).'-'.Str::random(5);
-        }
+        $brand->slug = $slug;
         $brand->logo = $request->logo;
         $brand->save();
 
         $brand_translation = BrandTranslation::firstOrNew(['lang' => $request->lang, 'brand_id' => $brand->id]);
-        $brand_translation->name = $request->name;
+        $brand_translation->name = trim((string) $request->name);
         $brand_translation->save();
 
         flash(translate('Brand has been updated successfully'))->success();
@@ -224,12 +236,44 @@ class BrandController extends Controller
     public function destroy($id)
     {
         $brand = Brand::findOrFail($id);
+
+        // Deleting a brand used to clear it from its products without a word.
+        $inUse = MasterGuard::usage([
+            'products' => [translate('products'), fn ($query) => $query->where('brand_id', $brand->id)],
+            'customer_products' => [translate('classified products'), fn ($query) => $query->where('brand_id', $brand->id)],
+        ]);
+        if ($inUse !== []) {
+            flash(translate('This brand is still in use and was not deleted') . ': ' . implode(', ', $inUse) . '.')->error();
+            return redirect()->route('brands.index');
+        }
+
         $brand->brand_translations()->delete();
-        Product::where('brand_id', $brand->id)->update(['brand_id' => null]);
         Brand::destroy($id);
 
         flash(translate('Brand has been deleted successfully'))->success();
         return redirect()->route('brands.index');
 
+    }
+
+    private function formError(Request $request, ?Brand $brand = null): ?string
+    {
+        $name = trim((string) $request->name);
+        if ($name === '') {
+            return translate('Brand name is required');
+        }
+        if (mb_strlen($name) > 50) {
+            return translate('Brand name can be at most 50 characters');
+        }
+
+        if (!$brand || $request->lang == env('DEFAULT_LANGUAGE')) {
+            $duplicate = Brand::whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($name)])
+                ->when($brand, fn ($query) => $query->where('id', '!=', $brand->id))
+                ->exists();
+            if ($duplicate) {
+                return translate('A brand with this name already exists');
+            }
+        }
+
+        return null;
     }
 }

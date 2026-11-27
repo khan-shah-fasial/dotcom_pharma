@@ -19,7 +19,7 @@
                     <div class="form-group row">
                         <label class="col-md-3 col-form-label">{{translate('Name')}}</label>
                         <div class="col-md-9">
-                            <input type="text" placeholder="{{translate('Name')}}" id="name" name="name" class="form-control" required>
+                            <input type="text" placeholder="{{translate('Name')}}" id="name" name="name" value="{{ old('name') }}" class="form-control" maxlength="50" required>
                         </div>
                     </div>
                     <div class="form-group row">

@@ -181,6 +181,42 @@ class TaxMaster extends Model
         }
     }
 
+    /**
+     * How many tax rows name this category / group / product in their
+     * "applied on" list. Used to stop a master being deleted while a tax
+     * rule still points at it.
+     */
+    public static function countAppliedTo(string $type, $id): int
+    {
+        $column = self::APPLIED_COLUMNS[$type] ?? null;
+        $id = trim((string) $id);
+        if (!$column || $id === '' || !self::tableReady()) {
+            return 0;
+        }
+        if ($type === 'group' && !self::groupColumnReady()) {
+            return 0;
+        }
+
+        try {
+            $rows = self::query()
+                ->whereNotNull($column)
+                ->where($column, 'like', '%' . $id . '%')
+                ->pluck($column);
+        } catch (\Throwable $e) {
+            return 0;
+        }
+
+        return $rows->filter(function ($raw) use ($id) {
+            foreach (self::appliedItems($raw) as $item) {
+                if ((string) $item['id'] === $id) {
+                    return true;
+                }
+            }
+
+            return false;
+        })->count();
+    }
+
     public static function appliedStorageLimit(): int
     {
         static $limit = null;

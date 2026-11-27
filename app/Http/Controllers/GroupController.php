@@ -5,9 +5,12 @@ namespace App\Http\Controllers;
 use App\Models\Group;
 use App\Models\GroupTranslation;
 use App\Models\Product;
+use App\Models\TaxMaster;
+use App\Support\MasterGuard;
 use App\Utility\GroupUtility;
 use Cache;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class GroupController extends Controller
@@ -111,8 +114,19 @@ class GroupController extends Controller
      */
     public function store(Request $request)
     {
+        if ($error = $this->formError($request)) {
+            flash($error)->error();
+            return back()->withInput();
+        }
+
+        $slug = MasterGuard::resolveSlug('groups', $request->slug, (string) $request->name);
+        if ($slug === null) {
+            flash(translate('This slug is already used by another group'))->error();
+            return back()->withInput();
+        }
+
         $group = new Group;
-        $group->name = $request->name;
+        $group->name = trim((string) $request->name);
         $group->order_level = 0;
         if ($request->order_level != null) {
             $group->order_level = $request->order_level;
@@ -124,18 +138,14 @@ class GroupController extends Controller
         $group->meta_title = $request->meta_title;
         $group->meta_description = $request->meta_description;
 
-        if ($request->parent_id != "0") {
-            $group->parent_id = $request->parent_id;
+        if ((int) $request->parent_id > 0) {
+            $group->parent_id = (int) $request->parent_id;
 
-            $parent = Group::find($request->parent_id);
+            $parent = Group::find($group->parent_id);
             $group->level = $parent->level + 1;
         }
 
-        if ($request->slug != null) {
-            $group->slug = preg_replace('/[^A-Za-z0-9\-]/', '', str_replace(' ', '-', $request->slug));
-        } else {
-            $group->slug = preg_replace('/[^A-Za-z0-9\-]/', '', str_replace(' ', '-', $request->name)) . '-' . Str::random(5);
-        }
+        $group->slug = $slug;
         if ($request->commision_rate != null) {
             $group->commision_rate = $request->commision_rate;
         }
@@ -143,7 +153,7 @@ class GroupController extends Controller
         $group->save();
 
         $group_translation = GroupTranslation::firstOrNew(['lang' => env('DEFAULT_LANGUAGE'), 'group_id' => $group->id]);
-        $group_translation->name = $request->name;
+        $group_translation->name = trim((string) $request->name);
         $group_translation->save();
 
         flash(translate('Group has been inserted successfully'))->success();
@@ -183,8 +193,19 @@ class GroupController extends Controller
     public function update(Request $request, $id)
     {
         $group = Group::findOrFail($id);
+        if ($error = $this->formError($request, $group)) {
+            flash($error)->error();
+            return back()->withInput();
+        }
+
+        $slug = MasterGuard::resolveSlug('groups', $request->slug, (string) $request->name, $group->id);
+        if ($slug === null) {
+            flash(translate('This slug is already used by another group'))->error();
+            return back()->withInput();
+        }
+
         if ($request->lang == env("DEFAULT_LANGUAGE")) {
-            $group->name = $request->name;
+            $group->name = trim((string) $request->name);
         }
         if ($request->order_level != null) {
             $group->order_level = $request->order_level;
@@ -198,21 +219,17 @@ class GroupController extends Controller
 
         $previous_level = $group->level;
 
-        if ($request->parent_id != "0") {
-            $group->parent_id = $request->parent_id;
+        if ((int) $request->parent_id > 0) {
+            $group->parent_id = (int) $request->parent_id;
 
-            $parent = Group::find($request->parent_id);
+            $parent = Group::find($group->parent_id);
             $group->level = $parent->level + 1;
         } else {
             $group->parent_id = 0;
             $group->level = 0;
         }
 
-        if ($request->slug != null) {
-            $group->slug = strtolower($request->slug);
-        } else {
-            $group->slug = preg_replace('/[^A-Za-z0-9\-]/', '', str_replace(' ', '-', $request->name)) . '-' . Str::random(5);
-        }
+        $group->slug = $slug;
 
         if ($request->commision_rate != null) {
             $group->commision_rate = $request->commision_rate;
@@ -223,7 +240,7 @@ class GroupController extends Controller
         GroupUtility::update_child_level($group->id);
 
         $group_translation = GroupTranslation::firstOrNew(['lang' => $request->lang, 'group_id' => $group->id]);
-        $group_translation->name = $request->name;
+        $group_translation->name = trim((string) $request->name);
         $group_translation->save();
 
         Cache::forget('featured_groups');
@@ -240,13 +257,17 @@ class GroupController extends Controller
     public function destroy($id)
     {
         $group = Group::findOrFail($id);
-        foreach ($group->group_translations as $group_translation) {
-            $group_translation->delete();
+
+        // Products, discounts and tax rules point at groups by id. Deleting
+        // one still in use left those rows pointing at nothing.
+        $inUse = $this->groupUsage($group);
+        if ($inUse !== []) {
+            flash(translate('This group is still in use and was not deleted') . ': ' . implode(', ', $inUse) . '.')->error();
+            return redirect()->route('groups.index');
         }
 
-        foreach (Product::where('group_id', $group->id)->get() as $product) {
-            $product->group_id = null;
-            $product->save();
+        foreach ($group->group_translations as $group_translation) {
+            $group_translation->delete();
         }
 
         GroupUtility::delete_group($id);
@@ -254,6 +275,63 @@ class GroupController extends Controller
 
         flash(translate('Group has been deleted successfully'))->success();
         return redirect()->route('groups.index');
+    }
+
+    private function formError(Request $request, ?Group $group = null): ?string
+    {
+        $name = trim((string) $request->name);
+        if ($name === '') {
+            return translate('Group name is required');
+        }
+        if (mb_strlen($name) > 50) {
+            return translate('Group name can be at most 50 characters');
+        }
+        if (!MasterGuard::wholeNumberOrBlank($request->order_level)) {
+            return translate('Ordering number must be a whole number of 0 or more');
+        }
+        if (!MasterGuard::percentOrBlank($request->commision_rate)) {
+            return translate('Commission rate must be between 0 and 100');
+        }
+
+        $parentId = (int) ($request->parent_id ?? 0);
+        if ($parentId > 0) {
+            if (!Group::whereKey($parentId)->exists()) {
+                return translate('The selected parent group no longer exists');
+            }
+            if ($group && ($parentId === (int) $group->id || in_array($parentId, GroupUtility::children_ids($group->id)))) {
+                return translate('A group cannot be placed under itself or one of its own sub groups');
+            }
+        }
+
+        if (!$group || $request->lang == env('DEFAULT_LANGUAGE')) {
+            $duplicate = Group::where('parent_id', $parentId)
+                ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($name)])
+                ->when($group, fn ($query) => $query->where('id', '!=', $group->id))
+                ->exists();
+            if ($duplicate) {
+                return translate('A group with this name already exists under the same parent');
+            }
+        }
+
+        return null;
+    }
+
+    private function groupUsage(Group $group): array
+    {
+        $id = (int) $group->id;
+        $usage = MasterGuard::usage([
+            'products' => [translate('products'), fn ($query) => $query->where('group_id', $id)],
+            'product_groups' => [translate('product group links'), fn ($query) => $query->where('group_id', $id)
+                ->whereExists(fn ($exists) => $exists->select(DB::raw(1))->from('products')->whereColumn('products.id', 'product_groups.product_id'))],
+            'discount_masters' => [translate('discount rows'), fn ($query) => $query->where('group_id', $id)],
+        ]);
+
+        $taxRows = TaxMaster::countAppliedTo('group', $id);
+        if ($taxRows > 0) {
+            $usage[] = $taxRows . ' ' . translate('tax master rows');
+        }
+
+        return $usage;
     }
 
     public function updateFeatured(Request $request)

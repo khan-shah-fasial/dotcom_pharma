@@ -432,7 +432,7 @@ class ProductController extends Controller
             return $products->orderByRaw('(select name from brands where brands.id = products.brand_id limit 1) ' . $direction);
         }
         if ($sortBy === 'group') {
-            return $products->orderByRaw('(select name from groups where groups.id = products.group_id limit 1) ' . $direction);
+            return $products->orderByRaw('(select name from `groups` where `groups`.id = products.group_id limit 1) ' . $direction);
         }
         if (isset($columns[$sortBy])) {
             return $products->orderBy($columns[$sortBy], $direction);
