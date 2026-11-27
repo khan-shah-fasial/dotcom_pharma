@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Transport;
+use App\Support\MasterGuard;
 use Illuminate\Http\Request;
 
 class TransportController extends Controller
@@ -121,8 +122,15 @@ class TransportController extends Controller
     {
         $transport = Transport::findOrFail($id);
 
-        if ($transport->bookedTo()->exists()) {
-            flash(translate('Transport cannot be deleted because booked to records exist'))->warning();
+        // Customers and orders keep the transport id too; only Booked To was
+        // checked, so 68 customers ended up with a default transport that was gone.
+        $inUse = MasterGuard::usage([
+            'booked_to' => [translate('booked to branches'), fn ($query) => $query->where('transport_id', $transport->id)],
+            'user_details' => [translate('customers (default transport)'), fn ($query) => $query->where('transport_id', $transport->id)],
+            'orders' => [translate('orders'), fn ($query) => $query->where('transport_id', $transport->id)],
+        ]);
+        if ($inUse !== []) {
+            flash(translate('This transport is still in use and was not deleted') . ': ' . implode(', ', $inUse) . '.')->error();
             return back();
         }
 

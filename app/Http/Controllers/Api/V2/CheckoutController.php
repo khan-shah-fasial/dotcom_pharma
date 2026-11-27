@@ -14,6 +14,14 @@ class CheckoutController
 {
     public function apply_coupon_code(Request $request)
     {
+        $owner = $this->cartOwner($request);
+        if (isset($owner['error'])) {
+            return $owner['error'];
+        }
+        $user = $owner['user'];
+        $user_id = $owner['user_id'];
+        $temp_user_id = $owner['temp_user_id'];
+
         $coupon = Coupon::where('code', $request->coupon_code)->first();
         if ($coupon == null) {
             return response()->json([
@@ -22,9 +30,19 @@ class CheckoutController
             ]);
         }
 
-        $user_id        = $request->user_id;
-        $temp_user_id   = $request->temp_user_id;
-        
+        // Welcome coupons have no start/end date of their own: they belong to a
+        // logged-in user and expire on that user's assigned date (same as web).
+        $userCoupon = null;
+        if ($coupon->type == 'welcome_base') {
+            $userCoupon = $user ? $user->userCoupon : null;
+            if (!$userCoupon) {
+                return response()->json([
+                    'result' => false,
+                    'message' => translate('Invalid coupon code!')
+                ]);
+            }
+        }
+
         $cart_items     = ($user_id != null) ?
                             Cart::where('user_id', $user_id)->where('owner_id', $coupon->user_id)->active()->get():
                             Cart::where('temp_user_id', $temp_user_id)->where('owner_id', $coupon->user_id)->active()->get();
@@ -36,7 +54,9 @@ class CheckoutController
             ]);
         }
 
-        $in_range = strtotime(date('d-m-Y')) >= $coupon->start_date && strtotime(date('d-m-Y')) <= $coupon->end_date;
+        $in_range = $coupon->type == 'welcome_base'
+            ? $userCoupon->expiry_date >= strtotime(date('d-m-Y H:i:s'))
+            : strtotime(date('d-m-Y')) >= $coupon->start_date && strtotime(date('d-m-Y')) <= $coupon->end_date;
 
         if (!$in_range) {
             return response()->json([
@@ -55,11 +75,11 @@ class CheckoutController
                 ]);
             }
         }
-        
+
         $coupon_details = json_decode($coupon->details);
 
 
-        $couponResult = coupon_cart_discount_allocations($coupon, $cart_items, $coupon_details);
+        $couponResult = coupon_cart_discount_allocations($coupon, $cart_items, $coupon_details, $userCoupon);
         $coupon_discount = $couponResult['discount'];
         $couponAllocations = $couponResult['allocations'];
 
@@ -82,7 +102,7 @@ class CheckoutController
                 $cartItem->coupon_applied = 1;
                 $cartItem->save();
             }
-            
+
 
             return response()->json([
                 'result' => true,
@@ -102,9 +122,14 @@ class CheckoutController
 
     public function remove_coupon_code(Request $request)
     {
-        $user_id        = $request->user_id;
-        $temp_user_id   = $request->temp_user_id;
-        $cart_query = $user_id != null ? Cart::where('user_id', $user_id) : Cart::where('temp_user_id', $temp_user_id);
+        $owner = $this->cartOwner($request);
+        if (isset($owner['error'])) {
+            return $owner['error'];
+        }
+
+        $cart_query = $owner['user_id'] != null
+            ? Cart::where('user_id', $owner['user_id'])
+            : Cart::where('temp_user_id', $owner['temp_user_id']);
         $cart_query->update([
             'discount' => 0.00,
             'coupon_code' => "",
@@ -115,5 +140,42 @@ class CheckoutController
             'result' => true,
             'message' => translate('Coupon Removed')
         ]);
+    }
+
+    /**
+     * Whose cart this call may touch. The routes have no auth middleware (guests
+     * use temp_user_id), and user_id used to be trusted from the request body, so
+     * anyone could change another customer's coupon. A user_id now has to match
+     * the logged-in token; guests can only act on their own temp_user_id.
+     */
+    private function cartOwner(Request $request): array
+    {
+        $authUser = auth('sanctum')->user();
+        $requestedUserId = $request->input('user_id');
+
+        if ($requestedUserId !== null && $requestedUserId !== '' && (int) $requestedUserId > 0) {
+            if (!$authUser || (int) $authUser->id !== (int) $requestedUserId) {
+                return ['error' => response()->json([
+                    'result' => false,
+                    'message' => translate('Please log in again to use coupons.')
+                ], 401)];
+            }
+
+            return ['user' => $authUser, 'user_id' => (int) $authUser->id, 'temp_user_id' => null];
+        }
+
+        if ($authUser) {
+            return ['user' => $authUser, 'user_id' => (int) $authUser->id, 'temp_user_id' => null];
+        }
+
+        $tempUserId = trim((string) $request->input('temp_user_id', ''));
+        if ($tempUserId === '') {
+            return ['error' => response()->json([
+                'result' => false,
+                'message' => translate('Cart not found.')
+            ], 422)];
+        }
+
+        return ['user' => null, 'user_id' => null, 'temp_user_id' => $tempUserId];
     }
 }

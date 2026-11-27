@@ -1,0 +1,299 @@
+# Master ↔ Product / Customer / Order Sync — Test Checklist
+
+Date: 2026-11-27 · Branch: `sabir/dims`
+
+**How to use:** for each master, run four checks on every link listed below it:
+1. **Create:** a new master record shows up in every dropdown or search listed.
+2. **Edit:** renaming or changing a value updates every screen that uses it. Old orders and invoices should keep the value they were saved with.
+3. **Deactivate:** an inactive record drops out of *new* selections, but an existing product, customer or order that uses it still shows it on its edit screen.
+4. **Delete:** deleting a record that is in use is blocked with a clear message. A record nothing uses deletes cleanly.
+
+Mark each box ✅ pass / ❌ fail and add a short note.
+
+---
+
+## A. Product masters
+
+### 1. Category (`categories.index`)
+- [ ] New category appears in Add/Edit Product → Category (main + multi `product_categories`)
+- [ ] Category tree / parent change reflected on storefront menu, category listing page, filters (`Api/V2/FilterController`)
+- [ ] Category attributes (category create/edit → attributes) drive attribute options on product form
+- [ ] Size Chart linked to category shows on product detail page
+- [ ] Category Based Discount (`categories_wise_product_discount`) applies to all products in the category
+- [ ] Tax Master `applied_on_category` picks up the category
+- [ ] Discount Master `applied_on = category` lists the category and applies in cart
+- [ ] Company Master ↔ category mapping (`Company::categories`) shows correctly
+- [ ] Delete category with products → blocked / products not orphaned
+- [ ] Bulk import (Product Bulk Upload) resolves category by name/ID
+
+### 2. Medical Group (`groups.index`)
+- [ ] New group in product form (main `group_id` + multi `product_groups`)
+- [ ] Storefront search/filter by group (`Search2Controller`)
+- [ ] Tax Master `applied_on_group` resolves group
+- [ ] Discount Master `applied_on = group` works in cart and on order
+- [ ] Group rename reflected in reports (`ReportController`)
+- [ ] Delete group in use → blocked
+
+### 3. Company Master (`companies.index`)
+- [ ] Company appears in product form → Company attribution (marketed by / manufactured by / imported by)
+- [ ] Company shows on storefront product detail (`frontend/product_details/details`)
+- [ ] Brand ↔ Company link (`Company::brands`, Brand form) correct
+- [ ] Batch / Lot Master company dropdown lists companies (`company_id`, marketed_by, import_by, manufactured_by)
+- [ ] Discount Master company filter works
+- [ ] Customer registration / Account Master → "Seller company" dropdown (`sellerCompanies`)
+- [ ] Order / invoice uses company logo, stamp, sign, address
+- [ ] Product list search by company name (ProductController search) works
+- [ ] Country / State / City on company use Location masters
+- [ ] Delete company in use (products, batches, brands) → blocked
+
+### 4. Brand (`brands.index`, Brand Bulk Import)
+- [ ] Brand appears in product form, storefront brand page, brand filter, search suggestions
+- [ ] Brand bulk import → brands usable in product bulk import
+- [ ] Brand linked to Company shows the right company
+- [ ] Delete brand in use → blocked / handled
+
+### 5. Attribute & Colors (`attributes.index`, `colors`)
+- [ ] New attribute value appears in product variant generator
+- [ ] Variants (product_stocks) created per attribute combo; storefront variant selector works
+- [ ] Attribute filter on listing page (`SearchController`)
+- [ ] Stock export (`ProductStocksExport`) shows attribute values
+- [ ] Deleting attribute value used by a variant → handled
+
+### 6. Weight And Dimension Master (`products.dimensions`)
+- [ ] Every product variant (`product_stocks`) is listed, filtered by category/brand
+- [ ] Piece gross / outer net / buffer per case saved to `product_stock_dimensions`
+- [ ] "Same As" copy works between variants
+- [ ] Weight feeds shipping charge (carrier weight ranges) at checkout
+- [ ] Weight feeds courier booking (Delhivery / Bluedart / DHL) and e-way bill
+- [ ] New variant added to a product → appears in Dimension master
+
+### 7. Batch / Lot Master (`batch_masters.index`)
+- [ ] Batch lists only existing product + variant (`product_id`, `product_stock_id`)
+- [ ] Batch MRP / role prices (PTS, PTR, PTD, Govt, Export, B2C) show per customer type on storefront and in cart
+- [ ] Customer type → correct role price (B2C sees `customer`, PTR customer sees `ptr`, etc.)
+- [ ] Expiry date: expired batch not sold; FEFO allocation in cart (`cart_details`)
+- [ ] Qty decreases on order placement (`OrderPlacementService` lockForUpdate) and restores on cancel/refund
+- [ ] Order detail stores `batch_id`; invoice prints batch no + expiry
+- [ ] Purchase entry lots appear once in batch add form
+- [ ] Tax code / tax % on batch matches Tax Master / HSN
+- [ ] Batch discount % / scheme flows into Discount Master "Same as Batch" (`applied_on = batch`)
+- [ ] Convert (non-batch ↔ batch) keeps stock correct
+- [ ] Inactive batch hidden from sale, still visible on old orders
+- [ ] Product delete → batches removed/handled (`ProductController` deletes `ProductBatch`)
+
+### 8. HSN Master & Tax Master (`hsn_masters.index`, `tax_masters.index`)
+- [ ] HSN entered on product form auto-fills tax (`TaxMaster::lookupByHsn`)
+- [ ] Tax Master `applied_on` (category / group / SKU / product / variant) — each target type resolves and applies
+- [ ] Sale CGST+SGST (intra-state) vs IGST (inter-state) based on customer state vs company state
+- [ ] UT CGST / UTGST for union-territory customers
+- [ ] Zero-rate kinds (exempt / nil / non-GST) → no tax on order (`zeroRateKind`)
+- [ ] Purchase tax used on purchase entry, sale tax on sales
+- [ ] Tax rows offered on customer registration / Account Master (`taxMasterRows`, international tax choice)
+- [ ] Inactive tax code not offered for new products; old products keep it
+- [ ] Old "Vat & TAX" (`tax.index`, `product_taxes`) does not conflict with Tax Master on product create/edit
+- [ ] Invoice PDF tax breakup matches order totals (3-decimal rupee display)
+
+### 9. Discount Master (`discount_masters.index`)
+For each `applied_on` type, check the discount applies in cart, checkout, admin Add Order and on the invoice:
+- [ ] SKU product
+- [ ] Full variant
+- [ ] Same as Batch / Lot No.
+- [ ] Category (main)
+- [ ] Group
+- [ ] Customer (specific customer only)
+- [ ] Invoice (on invoice amount)
+- [ ] Role-wise (`role_key`): only that customer type gets it
+- [ ] Qty slab from/to boundaries
+- [ ] Scheme free qty, same/different scheme product (`scheme_product_stock_id`)
+- [ ] Discount code unique vs Coupon codes
+- [ ] Audit trail entry on create/update/delete
+- [ ] Deleted product / batch / customer → discount handled (no 500)
+
+### 10. Price Settings (`products.role_prices`)
+- [ ] Role prices match Batch Master role prices
+- [ ] Product And Price List report (`product_detail_report`) shows same values
+
+### 11. Warranty, Notes & Note Type Master
+- [ ] Warranty appears on product form + product detail page
+- [ ] Note (warranty_note_id) linked to product shows on storefront
+- [ ] Note Type Master types appear in Add Note; unique names enforced
+- [ ] Delete note type in use → blocked
+
+### 12. Size Chart / Measurement Points
+- [ ] Size chart linked to category shows on product page
+- [ ] Measurement points appear inside size chart form
+
+### 13. Flash Deal & Coupon
+- [ ] Flash deal product price on storefront, cart, order (`ProductFlashDealService`)
+- [ ] Coupon applies in web cart, API cart, admin Add Order; usage limit per user (`UserCoupon`)
+- [ ] Coupon + Discount Master together give the correct order total
+
+---
+
+## B. Customer / Account masters
+
+### 14. Account Master / Customers (`credits.index`, `customers.index`)
+- [ ] Customer type (B2C / PTR / PTS / PTD / Govt / Export) → correct storefront price, discount and credit
+- [ ] Business customer document request (`request-doc`) → approval changes customer type/access
+- [ ] GST no + GSTIN status → tax type at checkout
+- [ ] Business & personal country/state/city use Location masters
+- [ ] Territory (State master) and seller company dropdowns are filled
+- [ ] Credit: limit, days, prepaid top-up, part repayments; credit payment at checkout (`payment_type = credit`)
+- [ ] Credit status/limit shown on admin profile matches customer credit page
+- [ ] Customer actions locked down (no public customer sheets)
+
+### 15. Transport & Booked To (`transports.index`, `booked-to.index`)
+- [ ] Customer's default transport + booked-to (`user_details.transport_id`, `booked_to_id`) prefill on checkout and admin Add Order
+- [ ] Booked To list filtered by selected transport (`CustomerController` 619–638)
+- [ ] Inactive transport/booked-to hidden for new picks, kept on existing customer/order
+- [ ] Order and invoice show booked-to branch card
+- [ ] Storefront shipping service partial lists active transports (`frontend/partials/cart/shipping_service`)
+
+### 16. Local Delivery Partner, Sea Port, Airport
+- [ ] Each appears on checkout shipping service / admin Add Order for its delivery mode
+- [ ] Inactive record kept on order edit (recent fixes for Sea Port / Airport)
+- [ ] Country link on port/airport (import files `SeaPortsImport`, `AirportsImport`)
+- [ ] No silent 191-char truncation on long names
+
+### 17. Location: Country / State / City / Zone (`countries`, `states`, `cities`, `zones`)
+- [ ] Address book (web + API) country → state → city cascade
+- [ ] Customer business/personal location, Company Master, Contact, Lead all use the same lists
+- [ ] Zone ↔ Country ↔ Carrier price range → shipping cost at checkout
+- [ ] Country change sets language + currency (country picker)
+- [ ] Deactivated country/state hidden at checkout
+
+### 18. Carrier, Pickup Point, Shipping Config
+- [ ] Carrier weight/price ranges × product weight (Dimension master) → shipping cost
+- [ ] Pickup point option on checkout; Pick-up Point Orders list
+- [ ] Courier APIs (Delhivery / Bluedart / DHL) use customer address + package dimensions
+
+### 19. Series Master (`series.index`)
+- [ ] Invoice/document type on Add Order picks the right series code (`DocumentType`, `document_type_field`)
+- [ ] Bill numbers run in sequence from–to; stop or warn at `to_bill_no`
+- [ ] Payment type on series matches order payment type
+- [ ] Edit series (405 fix) works; inactive series not offered
+
+### 20. Company Configuration (`company_configuration.edit`)
+- [ ] Our company state drives CGST/SGST vs IGST
+- [ ] Logo / address / GST on invoice PDF
+
+### 21. Customer Package / Roles / Staff
+- [ ] Classified packages limit customer product uploads
+- [ ] Staff permissions hide master menus correctly
+
+---
+
+## C. CRM masters (customer-facing)
+
+### 22. Contact Master / Classification (`contact-classifications.index`)
+- [ ] Classifications in Add Contact; kind change blocked when in use
+- [ ] Google contacts import maps country/state
+
+### 23. Lead Department, Activity Type, Activity Sub Status
+- [ ] Show in Lead and Contact activity forms
+- [ ] Delete blocked when used; inactive kept on edit
+
+---
+
+## D. End-to-end scenarios (run after the per-master checks)
+- [ ] **E2E-1 B2C web order:** new product (category, group, company, brand, HSN, batch, dimensions) → B2C customer → cart → coupon → checkout → invoice. Check price, tax, discount, shipping, batch and series number.
+- [ ] **E2E-2 B2B (PTR) credit order:** PTR customer with GST, transport + booked-to → role price + role discount → credit payment → credit balance updated.
+- [ ] **E2E-3 Inter-state vs intra-state:** same cart for customers in our state and in another state → CGST+SGST vs IGST.
+- [ ] **E2E-4 Admin Add Order:** same customers through admin Add Order → totals match the storefront.
+- [ ] **E2E-5 Master changes after the order:** rename the company, change the tax rate, deactivate the batch or transport → old order and invoice don't change, and the edit screen still loads.
+- [ ] **E2E-6 API (Flutter app):** product detail, cart, coupon, checkout totals match the web (`FlutterEcommerceAPI.postman_collection.json`).
+- [ ] **E2E-7 Reports:** stock report, product & price list, in-house sale report match the batch quantities and orders above.
+- [ ] **E2E-8 Cancel / refund:** batch qty restored, credit reversed, coupon usage released.
+
+---
+
+## Notes / Findings
+
+Round 1 (2026-11-27): masters 1–4, checked in code and against the local DB (MariaDB 10.4, `strict => false`). The UI checks (dropdowns and storefront screens) are still open because the admin wasn't signed in.
+
+| # | Master | Check | Result | Note |
+|---|--------|-------|--------|------|
+| F1 | Category | Delete in use | ❌ | Not blocked. Products' `category_id` is set to null, but `product_categories` rows are left behind: **9 orphan rows** today (deleted category id 39), plus **8 rows pointing at deleted products**. Tax Master `applied_on_category`, Discount Master `category_id`, `company_category` and Category Based Discount are not checked. |
+| F2 | Category | Unique slug | ❌ | Two categories share slug `surgicals` (101 under Veterinary, 120 under Human). `/category/surgicals` uses `->first()`, so category 120 can never be opened by URL. |
+| F3 | Category | Validation | ❌ | `store`/`update` have no validation: name isn't required, no max length (column is varchar 50, and with non-strict mode longer names are **cut silently**), no check that the parent exists, no unique slug. `update` lowercases the slug but doesn't clean it like `store` does, so spaces and symbols can end up in URLs. |
+| F4 | Category | Main category in pivot | ⚠️ | Product 276 (Towel Clamp Forceps) has main category 90, but there's no `product_categories` row for it. Filters that use the pivot will miss it. |
+| F5 | Medical Group | Data | ⚠️ | The `groups` table is **empty** (0 groups, 0 `product_groups`, no tax or discount rows by group), so there's nothing live to sync. A test group has to be created in the UI. |
+| F6 | Medical Group | Delete / validation | ❌ | Same code as Category: no validation, delete isn't blocked, and `product_groups`, Tax Master `applied_on_group` and Discount Master `group_id` are left orphaned. |
+| F7 | Medical Group | MySQL 8 | ⚠️ | Raw SQL uses unquoted `groups` (`ProductController.php:435`, `DiscountMasterController.php:196`). Fine on MariaDB, but `GROUPS` is a reserved word in MySQL 8.0.2+, so sorting would throw a SQL error if the live server runs MySQL 8. |
+| F8 | Company | Delete in use | ❌ | The guard checks products only on `marketed_by_id`. It skips products' `manufactured_by_ids` / `import_by_ids`. **44 companies** are used only as a product's manufacturer and can be deleted today. The storefront would then drop the manufacturer name without any warning. |
+| F9 | Company | Orphans / stale names | ✅ | No orphan company ids on products, brands or batches, and no stale `marketed_by_name`. |
+| F10 | Brand | Delete in use | ❌ | Not blocked. Products' `brand_id` is silently set to null (18 products have a brand). |
+| F11 | Brand | Validation | ❌ | Only `company_id` is validated. Name isn't required, isn't unique and has no max length (varchar 50, cut silently). The slug isn't cleaned or checked for uniqueness on store/update. Bulk import doesn't skip duplicate names. |
+| F12 | Brand | Data | ✅ | No orphan products, no duplicate names or slugs, and every brand has a translation. |
+| F13 | Brand | Coverage | ⚠️ | Only 18 of 818 products have a brand. The brand filter and brand pages will look nearly empty. |
+
+### Fix round 1 (2026-11-27): F1–F11
+| # | Status | What changed |
+|---|--------|--------------|
+| F1, F6 | 🔧 fixed (code) | Category and Group delete is now blocked while in use, with a message listing the counts: products, product links, discount rows, tax master rows, companies, size charts and classified products for categories; products, product links, discount rows and tax master rows for groups. New `TaxMaster::countAppliedTo()`. |
+| F1, F4 | 🔧 SQL to run | `sqlupdates/master_category_brand_cleanup.sql` removes orphan category/group links and adds the missing main-category links. Dry run on local, rolled back: 9 links removed, 1 added. |
+| F2 | 🔧 SQL to run | The same SQL renames duplicate slugs (keeps the lowest id). Human > Surgicals moves to `/category/surgicals-120`. Code now rejects a slug another row already uses. |
+| F3, F6, F11 | 🔧 fixed | Category, Group and Brand: name required, max 50 (server-side plus `maxlength` on the form), no duplicate name under the same parent (categories and groups) or anywhere (brands), parent must exist and can't be the row itself or its own child, slug cleaned the same way on add and edit, typed values kept when a save is rejected. Group/Category add with no parent no longer crashes. |
+| F7 | 🔧 fixed | `groups` quoted in the two raw `ORDER BY` subqueries. |
+| F8 | 🔧 fixed | Company delete guard now also checks products' `manufactured_by_ids` / `import_by_ids`. |
+| F10 | 🔧 fixed | Brand delete is blocked while products or classified products use it (it no longer clears `brand_id`). |
+| F11 | 🔧 fixed | Brand bulk import skips blank, over-long and duplicate names and lists what it skipped. |
+
+Verified with `tests/Feature/ProductMasterGuardTest.php` (9 tests, all pass, run against the local DB in a rolled-back transaction). The full suite has 5 failures, but they also fail on the unchanged code: `ExampleTest`, `StockReportInlineEditTest` ×2, `TaxBatchMasterListingTest` batch ×2. **Still open:** click-through in the admin UI (needs sign-in) and running the SQL file.
+
+### Round 2 (2026-11-27): masters 5–9, checked in code and the local DB
+| # | Master | Check | Result | Note |
+|---|--------|-------|--------|------|
+| F14 | Attribute | Delete in use | ❌ | Deleting an attribute or an attribute value isn't blocked. Deleting an attribute leaves its values behind: **6 orphan values** today (deleted attributes 25 and 26, including garbled date values like `2027?03?15`). Product choices and variants would keep text for values that no longer exist. No product points at a deleted value today. |
+| F15 | Attribute / Colors | Duplicates | ❌ | **25 duplicate values** within the same attribute (e.g. attribute 10 has `Ballpoint 2.50mm` twice as ids 285 and 287, and attribute 11 has `450gm` twice). Adding a value has no duplicate check. Colors has **4 duplicate hex codes** (MediumSlateBlue and LightSalmon are each listed twice, while Aqua/Cyan and Magenta/Fuchsia are true synonyms). |
+| F16 | Attribute | Rename sync | ⚠️ | Renaming a value does update product choices, variant labels and carts, but only for stocks that have `id_variant`. **10 older stocks** with variant text and no `id_variant` are only logged and keep the old text. |
+| F17 | Weight & Dimension | Coverage | ⚠️ | Only **98 of 2,476** variants have a dimension sheet. **1,410 variants** have no weight in either the master or the stock, so courier bookings fall back to a 0.21 kg default per piece. |
+| F18 | Weight & Dimension | Shipping charge | ⚠️ | Courier packages (`ShipmentPackage`) use the master correctly. But the storefront carrier charge (`getShippingCost`) uses the old `products.weight` and ignores the master. This is dormant today because shipping is `flat_rate`, but it will give wrong charges if weight-based carrier shipping is turned on. 624 products have weight 0. |
+| F19 | Batch / Lot | Sync with sales | ❌ **major** | Batch Master (`batch_masters`, 53 rows) is a separate list from the lots that are actually sold (`product_batches`, 2,446 rows). Cart, checkout, order placement and the invoice all read `product_batches` only, and Batch Master never writes back to it. The 53 rows cover just **3 SKUs**, and **52 of them have no matching sale lot** (e.g. SKU 4692 has 7 codes in Batch Master but the only live lot is `DMP-133`). Changing MRP, role prices, expiry, qty or status in Batch Master has no effect on the storefront, cart or orders. |
+| F20 | HSN / Tax | Tax actually charged | ❌ **major** | Order tax comes from each product's old "Vat & TAX" row (`product_taxes`). Tax Master and HSN Master only decide whether a product counts as tax-free. **42 products** have a rate that differs from their HSN Master rate. Most are 0% on the product but 5% in HSN 3004 (DOTVITA-B12, CALF-DOT, DIGIDOT, MILKDOT, VEGDOT, D-BOOSTER, D-COOL, DOTCAL GEL…), and DOTLICK (HSN 2517) is the same. These may be undercharging GST, or be legitimately exempt; someone with the tax rules needs to confirm. |
+| F21 | HSN / Tax | HSN coverage | ⚠️ | **152 products** have an HSN code that isn't in HSN Master, and 14,175 of 22,614 HSN rows have no rate. Only 6 Tax Master rows exist, including test rows `UAT-G12` (its code says 12, but it's set to 18%) and `UAT-EX`, plus two `G5` rows. **8 `product_taxes` rows** belong to deleted products. |
+| F22 | HSN / Tax | CGST+SGST vs IGST | ❌ | The intra-state check is hard-coded to the customer state name "Maharashtra" (`OrderPlacementService::isMaharashtraCustomer`). It doesn't use Company Configuration, and that table is empty locally. UT CGST / UTGST from Tax Master is never used: union-territory customers get IGST. |
+| F23 | Discount Master | Applied to orders | ❌ **major** | Discount Master isn't read by the cart, checkout, the API, admin Add Order or order placement. Its only use outside its own screens is a badge on the admin product list (and Batch Master reads). All 7 rows (product, batch, scheme and invoice discounts) have **no effect on any price or order total**. The discounts that do apply come from fields on the sale lots (`product_batches`). Role-wise and customer-wise discounts don't apply either. |
+| F24 | Discount Master | Data | ✅ | No orphan product, stock, batch or customer references. Codes are unique and don't clash with coupons. |
+
+### Round 3 (2026-11-27): masters 10–13, checked in code and the local DB
+| # | Master | Check | Result | Note |
+|---|--------|-------|--------|------|
+| F25 | Price Settings | Two formulas | ❌ | The same role % settings (PTS 0, PTR 10, PTD 20, Govt 15, Export 20, B2C 10) are applied two different ways. **Add product** (`generateRoleBasedPrices`) adds each % to the base price on its own: PTR = base + 10%. **Stock report inline edit** (`generateRoleBasedPrices_excel`) chains them, each role on top of the previous one: PTS → PTR → PTD → Govt → Export. So a lot saved from the stock report gets very different role prices from one created with the product. |
+| F26 | Price Settings | Recalculation | ⚠️ | Role prices are worked out once and stored. Changing a % in Price Settings doesn't update existing products or lots, and editing a product doesn't recalculate them either (the call is commented out in `ProductService.php:418`). |
+| F27 | Account Master → price | Customer type | ❌ | The price shown is picked from `users.user_subtype` (pts/ptr/ptd/gov/expo, otherwise B2C). It doesn't use the Account Master **customer type** (`user_details.customer_type`), and the two disagree. User 1637 is a *Retailer* but is priced as PTS. User 3077 is an *Authorised Distributor* but priced as Export. User 3078 is a *Distributor* but priced as B2C. 2,596 customers have an empty subtype and 893 have NULL, so all of them get the B2C price. |
+| F28 | Warranty | Delete in use | ❌ | Not blocked. The 1 product using the warranty would keep a `warranty_id` that points at nothing. |
+| F29 | Notes | Delete in use | ❌ | Deleting a note isn't blocked when a product uses it as its warranty note (`warranty_note_id`). Note Type Master is ✅: unique slug, delete blocked while in use, and a rename carries over to its notes. |
+| F30 | Notes | Security | ⚠️ | There is a note type `user_name_passwords` with 6 notes. Storing logins in plain admin notes means anyone with note access can read them. They should be moved to a password manager. (I did not open their contents.) |
+| F31 | Size Chart / Measurement | Data / delete | ❌ | Both size charts ("test", "test medium") point at categories 1 and 2, which no longer exist, and their 2 detail rows point at deleted attribute values. That is test data to remove. Deleting a measurement point isn't blocked while a size chart uses it. (Category delete now checks size charts, from fix round 1.) |
+| F32 | Coupon | App (API) | ❌ | In the Flutter API, `coupon-apply` / `coupon-remove` have **no auth**. They trust `user_id` from the request, so anyone can apply or remove a coupon on another user's cart. The API also date-checks welcome coupons, whose dates are 0, so in the app a welcome coupon always fails with "Coupon expired!". The web and admin paths treat welcome coupons correctly. |
+| F33 | Coupon | Data | ⚠️ | All 5 coupons are expired or are 0-dated welcome coupons, so the coupon flow can't be tested until a test coupon is created. 1 `coupon_usages` row points at a deleted coupon. Product-based coupons point at existing products ✅. |
+| F34 | Flash Deal | Data | ✅ | 1 deal, no orphan products, and it isn't left active past its end date. Whether the flash price reaches admin Add Order is still to check: `OrderPlacementService` never reads flash deals. |
+
+### Round 4 (2026-11-27): masters 14–23, checked in code and the local DB
+| # | Master | Check | Result | Note |
+|---|--------|-------|--------|------|
+| F35 | Account Master | GST state vs tax split | ❌ | The GSTIN's first two digits give the customer's real state. **32 customers** have business state Maharashtra but a non-27 GSTIN, so they get CGST+SGST when the invoice should be IGST. **5 customers** have a Maharashtra (27) GSTIN but another business state, so they get IGST when it should be CGST+SGST. **2 more** have an MH GSTIN and no business state, and **4** have a GSTIN with no business state at all. Nothing checks the GSTIN against the state on save. |
+| F36 | Account Master | GSTIN format | ❌ | **131 of 1,349** GST numbers don't match the 15-character GSTIN pattern. |
+| F37 | Account Master | Location consistency | ⚠️ | Customer locations don't always match: **4 addresses** have a city outside the chosen state, **5 customers** have a business city outside the business state, and **1** has a business state outside the business country. **3 customers** have no `user_details` row, and **4 addresses** belong to deleted users. |
+| F38 | Transport | Delete in use | ❌ | Transport delete is blocked only when Booked To rows exist. It doesn't check customers or orders. **68 customers** have a default transport that no longer exists (about 50 different deleted ids), and **1 order** does too. |
+| F39 | Booked To | Delete / match | ❌ | Booked To delete has **no guard at all**. **36 customers** point at a deleted Booked To, and **66 customers** have a Booked To that belongs to a different transport than their own. Checkout and Add Order prefill those mismatched pairs. |
+| F40 | Local Delivery Partner | Delete in use | ❌ | Not blocked. Orders point at partners by id (no orphans today). Sea Port and Airport are ✅: guarded since the recent commits. |
+| F41 | State / City | Delete in use | ❌ | State and city delete are hard deletes with no guard. The tables have a `deleted_at` column, but the models don't use soft deletes. Addresses, customers, companies, leads, contacts and cities all point at them. Deleting **Maharashtra** (id 22) would switch every MH customer to IGST. Country has no delete, which is fine. Zone delete resets its countries to zone 0 without warning. |
+| F42 | Carrier / Shipping | Data | ⚠️ | 2 carriers and 3 zones, but shipping is `flat_rate`, so none of it is in use. Carrier delete also deletes its price ranges with no warning. |
+| F43 | Series Master | Bill range | ❌ | `from_bill_no` / `to_bill_no` / `total_bills` are never read when numbering an order. The range isn't enforced, and all 13 series have it blank anyway. Admin Add Order only lists active series, but the server accepts any series code it's sent and doesn't check it's an active one. |
+| F44 | Series / Orders | Test data | ⚠️ | The orders table has test orders `UITEST-1001`…`1004` (16 orders in total). |
+| F45 | Company Configuration | Data | ❌ | The `company_configurations` table is **empty** locally. Our own state is assumed to be Maharashtra in code (see F22), so this page has no effect on the tax split. |
+| F46 | Customer Packages / Roles | Data | ✅ | No classified packages exist (0 rows, no users linked). Every staff member has a valid role. |
+| F47 | Contact Master / Lead masters | Data / guards | ✅ | No orphans across 530 contacts, 2,526 leads and 4,203 lead activities. Activity Type and Sub Status delete check both leads and contacts, Classification checks children and contacts, and Department checks leads. One small gap: Department doesn't check contacts, but no contact has a department today. |
+
+### Fix round 2 (2026-11-27), branch `sabir/master-sync-guards`
+| # | Status | What changed |
+|---|--------|--------------|
+| F32 | 🔧 fixed | App API `coupon-apply` / `coupon-remove`: a `user_id` in the body must now match the logged-in token, otherwise the call returns 401. Guests can only act on their own `temp_user_id`. (The `System-Key` header is shared by every copy of the app, so it never identified the user.) Welcome coupons now work like on the web: the user must have one assigned, and it expires on that user's own date instead of always failing with "Coupon expired!". |
+| F38 | 🔧 fixed | Transport delete also checks customers' default transport and orders, not only Booked To. |
+| F39 | 🔧 fixed + SQL | Booked To delete is blocked while customers or orders use it. `sqlupdates/customer_transport_cleanup.sql` clears the defaults that point at deleted or mismatched transports and branches. Dry run on local, rolled back: 36 + 68 + 1 rows. |
+| F40 | 🔧 fixed | Local Delivery Partner delete is blocked while orders use it. |
+| F41 | 🔧 fixed | State delete is blocked while cities, addresses, customers, companies, company configuration, leads or contacts use it. City delete is blocked while addresses, customers, companies, company configuration or leads use it. |
+
+Verified with `tests/Feature/LogisticsMasterGuardTest.php` (7 tests, all pass). Full suite: 126 tests; only the same 5 failures that also fail without these changes.

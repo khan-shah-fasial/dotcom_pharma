@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\LocalDeliveryPartner;
+use App\Support\MasterGuard;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -94,7 +95,17 @@ class LocalDeliveryPartnerController extends Controller
 
     public function destroy($id)
     {
-        LocalDeliveryPartner::destroy($id);
+        $partner = LocalDeliveryPartner::findOrFail($id);
+
+        $inUse = MasterGuard::usage([
+            'orders' => [translate('orders'), fn ($query) => $query->where('local_delivery_partner_id', $partner->id)],
+        ]);
+        if ($inUse !== []) {
+            flash(translate('This delivery partner is still in use and was not deleted') . ': ' . implode(', ', $inUse) . '.')->error();
+            return redirect()->route('local-delivery-partners.index');
+        }
+
+        $partner->delete();
         flash(translate('Local delivery partner has been deleted successfully'))->success();
         return redirect()->route('local-delivery-partners.index');
     }
