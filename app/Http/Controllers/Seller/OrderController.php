@@ -103,11 +103,12 @@ class OrderController extends Controller
         }
 
         foreach ($order->orderDetails->where('seller_id', $authUser->id) as $key => $orderDetail) {
+            $statusBefore = (string) $orderDetail->delivery_status;
             $orderDetail->delivery_status = $request->status;
             $orderDetail->save();
 
             if ($request->status == 'cancelled') {
-                product_restock($orderDetail);
+                product_restock($orderDetail, $statusBefore);
             }
         }
         

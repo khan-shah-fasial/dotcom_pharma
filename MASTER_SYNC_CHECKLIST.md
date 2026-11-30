@@ -324,3 +324,32 @@ New findings while fixing:
 | F49 | State master | Data | ⚠️ | Under India, the states list includes non-states: Kenmore, Narora, Natwar, Paschim Medinipur and Vaishali (city or district names). Ladakh is missing. |
 
 Verified with `tests/Feature/GstStateSplitTest.php` (4 tests) and `tests/Feature/InvoiceRenderSmokeTest.php` (the invoice PDF still renders; it runs in its own process because PDF rendering leaves global state behind). The tests caught one real bug before commit: PHP turns the key `'27'` into the integer 27, which would have rejected every valid GSTIN. Full suite: 137 tests; only the same 5 failures that also fail without these changes.
+
+### Round 5 (2026-11-30): end-to-end order scenarios, on branch `sabir/master-sync-gst-split`
+Run against the local DB through the real order code (`OrderPlacementService`, the storefront price helpers and the app API), each inside a transaction that is rolled back. Real orders were placed and then undone, so nothing was kept. Product used: Shearing Clipping Scissor (#142), lot "Basic" (#8), 5% product tax, MRP ₹1,050. Admin screens were not clicked through: the browser pane was hidden and refused the page.
+
+| Scenario | Result | What happened |
+|---|---|---|
+| E2E-1 B2C order | ✅ | A B2C customer (MH) gets the B2C role price ₹508.20 less the lot's 2% discount, giving ₹498.04 + 5%. The storefront shows ₹522.94 incl. tax, the same figure as Add Order. Qty 2 comes to ₹1,045.88, split CGST ₹24.90 + SGST ₹24.90. |
+| E2E-2 PTR credit order | ✅ / ⚠️ | A PTR customer gets ₹385 → ₹377.30 + 5%, ₹792.33 for 2. Paying on credit takes ₹792.33 off the ₹25,000 limit, and a cancel gives it all back. ⚠️ With an order above the limit (PTS customer, ₹1,000 limit, order ₹1,080.45), the order still goes through: ₹1,000 comes from credit and **₹80.45 is left unpaid**, with no warning at order time. Please confirm that's intended (partial credit). |
+| E2E-3 In-state vs out-of-state | ✅ | Same cart for a B2C customer in Gujarat: same price, IGST ₹49.80 instead of CGST+SGST. The new GST split works end to end. |
+| E2E-4 Add Order matches storefront | ✅ | A placed admin order (`DP-O-26-27-11`, rolled back) has the same grand total as the Add Order summary (₹792.33), the order line keeps batch #8, and the lot qty goes 10 → 8. PTS customer: ₹350 → ₹360.15 incl. tax, matching between the two. |
+| E2E-5 Master edits after pricing | ❌ confirms F19 / F23 / F20 | Setting Batch Master MRP and role price to ₹1 and adding a 50% Discount Master row for the SKU: **no change at all** to the order total (₹792.33). Changing the old product tax from 5% to 12% does change it (to ₹845.15). So it's the old product tax that's charged, not Tax/HSN Master. |
+| E2E-6 App API price | ✅ | `api/v2/products/{slug}/{user}` returns ₹396.17 for a PTR login and ₹522.94 for a guest, the same as the website. |
+| E2E-7 Reports / stock | ✅ | After order and cancel, the lot qty and the variant stock qty stay equal. |
+| E2E-8 Cancel | ✅ / ❌ | A plain cancel returns stock (7 → 10) and releases credit ✅. See F50 and F51 for two cancel bugs. |
+
+New findings:
+| # | Area | Result | Note |
+|---|---|---|---|
+| F50 | Cancel / restock | ❌ | `product_restock()` finds the stock by its **variant text** (`order_details.variation`), not by id. After a variant label changes (an attribute value rename updates `product_stocks.variant` but not old order lines), cancelling the order **returns nothing to stock**. In the test, 3 units were lost. Order lines don't store the stock id at all. |
+| F51 | Cancel / restock | ❌ | Cancelling an order that was already **delivered** still puts the goods back in stock (4 → 7 in the test). `OrderDeliveryStatusService::change()` overwrites the line status with "cancelled" before `product_restock()` checks for "delivered", so the check never fires. |
+| F52 | Low-stock alert | ⚠️ minor | `DbNotification` writes `Auth::user()->id` into `notifiable_type`, so an order that drops stock below the alert level **crashes when no web user is logged in** (seen in a script; storefront, admin and API checkout are fine). It also stores a user id in a column meant for a class name. |
+
+### Fix round 5 (2026-11-30), branch `sabir/master-sync-cancel-restock`
+| # | Status | What changed |
+|---|--------|--------------|
+| F50 | 🔧 fixed | `product_restock()` now finds the stock row through the line's batch (`batch → product_stock_id`) first, then the variant text, then the product's only stock row. If none of those match, it writes a warning to the log instead of silently returning nothing. A cancel after a variant rename now returns the stock. |
+| F51 | 🔧 fixed | All six cancel paths now pass the line's status from *before* the change: admin status change, seller status change, `OrderService`, customer web cancel, app API cancel, and order delete. Lines that were already **delivered** or already **cancelled** are not restocked, so a delivered order isn't put back and cancelling twice no longer restocks twice. That second one was a further bug the tests found: double cancel took the lot from 10 to 13. |
+
+Verified with `tests/Feature/OrderCancelRestockTest.php`. It places real admin orders and cancels them through `OrderDeliveryStatusService`, inside a rolled-back transaction, with mail and notifications faked and the delivery SMS template turned off for the test. All 3 tests **fail on the old code** (double cancel 13 instead of 10, rename lost 3 units, delivered order restocked) and pass with the fix. Full suite: 140 tests; only the same 5 failures that also fail without these changes.
