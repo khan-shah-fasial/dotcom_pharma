@@ -353,3 +353,16 @@ New findings:
 | F51 | 🔧 fixed | All six cancel paths now pass the line's status from *before* the change: admin status change, seller status change, `OrderService`, customer web cancel, app API cancel, and order delete. Lines that were already **delivered** or already **cancelled** are not restocked, so a delivered order isn't put back and cancelling twice no longer restocks twice. That second one was a further bug the tests found: double cancel took the lot from 10 to 13. |
 
 Verified with `tests/Feature/OrderCancelRestockTest.php`. It places real admin orders and cancels them through `OrderDeliveryStatusService`, inside a rolled-back transaction, with mail and notifications faked and the delivery SMS template turned off for the test. All 3 tests **fail on the old code** (double cancel 13 instead of 10, rename lost 3 units, delivered order restocked) and pass with the fix. Full suite: 140 tests; only the same 5 failures that also fail without these changes.
+
+### Round 6 (2026-11-30): every master page and the storefront, opened through the app
+The browser pane was hidden, so instead of clicking by hand every page was requested through the real app (HTTP kernel) as a logged-in admin, inside a rolled-back transaction. This runs the routes, permissions, controllers and views, but not JavaScript or layout.
+
+| Area | Result | Note |
+|---|---|---|
+| Admin master pages (list / add / edit / show, 42 masters, 148 addresses) | ✅ 128 open cleanly | 3 list pages redirect to add the default `country_id=101` filter (airports, countries, sea ports), which is expected. 9 edit/show pages were skipped because there's no record to open: no Medical Groups, customer packages or pickup points exist locally. |
+| Same, errors | ⚠️ 8, none reachable from a button | See F53. |
+| Storefront (home, all categories, all brands with products, 40 product pages, search, category filter, cart, flash deals) | ✅ 402 of 402 | 134 pages each for a guest, a B2C customer and a PTR customer, all opened fine. |
+
+| # | Area | Result | Note |
+|---|---|---|---|
+| F53 | Leftover routes | ⚠️ minor | `Route::resource()` registers pages whose controllers have no method behind them: `show` for carriers, cities, transports, zones and local delivery partners, and `create`/`edit` for measurement points (that screen uses a pop-up instead). Typing one of those addresses gives a 500 error instead of a 404. No button links to them. The fix is `->except([...])` on those routes. |
