@@ -877,7 +877,7 @@ Route::group(['prefix' => 'admin', 'middleware' => ['auth', 'admin', 'prevent-ba
     Route::post('size-charts/get-combination',   [SizeChartController::class, 'get_combination'])->name('size-charts.get-combination');
 
     // Measurement Points
-    Route::resource('measurement-points', MeasurementPointsController::class);
+    Route::resource('measurement-points', MeasurementPointsController::class)->except(['create', 'edit']);
     Route::get('/measurement-points/destroy/{id}',  [MeasurementPointsController::class, 'destroy'])->name('measurement-points.destroy');
 
     // Addon
@@ -910,14 +910,14 @@ Route::group(['prefix' => 'admin', 'middleware' => ['auth', 'admin', 'prevent-ba
     Route::post('/states/status', [StateController::class, 'updateStatus'])->name('states.status');
 
     // Carriers
-    Route::resource('carriers', CarrierController::class);
+    Route::resource('carriers', CarrierController::class)->except(['show']);
     Route::controller(CarrierController::class)->group(function () {
         Route::get('/carriers/destroy/{id}', 'destroy')->name('carriers.destroy');
         Route::post('/carriers/update_status', 'updateStatus')->name('carriers.update_status');
     });
 
     // Transport delivery masters
-    Route::resource('transports', TransportController::class);
+    Route::resource('transports', TransportController::class)->except(['show']);
     Route::controller(TransportController::class)->group(function () {
         Route::get('/transports/destroy/{id}', 'destroy')->name('transports.destroy');
         Route::post('/transports/update_status', 'updateStatus')->name('transports.update_status');
@@ -929,7 +929,7 @@ Route::group(['prefix' => 'admin', 'middleware' => ['auth', 'admin', 'prevent-ba
         Route::post('/booked-to/update_status', 'updateStatus')->name('booked-to.update_status');
     });
 
-    Route::resource('local-delivery-partners', LocalDeliveryPartnerController::class);
+    Route::resource('local-delivery-partners', LocalDeliveryPartnerController::class)->except(['show']);
     Route::controller(LocalDeliveryPartnerController::class)->group(function () {
         Route::get('/local-delivery-partners/destroy/{id}', 'destroy')->name('local-delivery-partners.destroy');
         Route::post('/local-delivery-partners/update_status', 'updateStatus')->name('local-delivery-partners.update_status');
@@ -954,10 +954,10 @@ Route::group(['prefix' => 'admin', 'middleware' => ['auth', 'admin', 'prevent-ba
 
 
     // Zones
-    Route::resource('zones', ZoneController::class);
+    Route::resource('zones', ZoneController::class)->except(['show']);
     Route::get('/zones/destroy/{id}', [ZoneController::class, 'destroy'])->name('zones.destroy');
 
-    Route::resource('cities', CityController::class);
+    Route::resource('cities', CityController::class)->except(['show']);
     Route::controller(CityController::class)->group(function () {
         Route::get('/cities/edit/{id}', 'edit')->name('cities.edit');
         Route::get('/cities/destroy/{id}', 'destroy')->name('cities.destroy');

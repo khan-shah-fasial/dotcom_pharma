@@ -146,6 +146,28 @@ class SeriesMaster extends Model
         return '';
     }
 
+    /**
+     * Normalised codes of every active series (what Add Order may number an order with).
+     */
+    public static function activeCodes(): array
+    {
+        if (!Schema::hasTable('series_masters')) {
+            return [];
+        }
+
+        $query = static::query();
+        if (Schema::hasColumn('series_masters', 'status')) {
+            $query->where('status', 1);
+        }
+
+        return $query->pluck('code')
+            ->map(fn ($code) => self::normalizeCode($code))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+    }
+
     public static function codesByName(): array
     {
         if (!Schema::hasTable('series_masters')) {

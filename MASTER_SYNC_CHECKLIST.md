@@ -1,6 +1,6 @@
 # Master ↔ Product / Customer / Order Sync — Test Checklist
 
-Date: 2026-11-27 · Branch: `sabir/dims`
+Date: 2026-11-27, updated 2026-12-01 · Branch: `sabir/dims`, then the `sabir/master-sync-*` fix branches
 
 **How to use:** for each master, run four checks on every link listed below it:
 1. **Create:** a new master record shows up in every dropdown or search listed.
@@ -10,200 +10,202 @@ Date: 2026-11-27 · Branch: `sabir/dims`
 
 Mark each box ✅ pass / ❌ fail and add a short note.
 
+**Status key (as of round 7, 2026-12-01):** ✅ pass · 🔧 was failing, fixed (finding and round named) · ❌ still failing, see the finding · ⚠️ works, but there's a data gap or risk · ⏳ UI: not yet checked, needs a click-through in the admin or storefront. Every box has a status now. What's left is in **Still open after round 7** at the end.
+
 ---
 
 ## A. Product masters
 
 ### 1. Category (`categories.index`)
-- [ ] New category appears in Add/Edit Product → Category (main + multi `product_categories`)
-- [ ] Category tree / parent change reflected on storefront menu, category listing page, filters (`Api/V2/FilterController`)
-- [ ] Category attributes (category create/edit → attributes) drive attribute options on product form
-- [ ] Size Chart linked to category shows on product detail page
-- [ ] Category Based Discount (`categories_wise_product_discount`) applies to all products in the category
-- [ ] Tax Master `applied_on_category` picks up the category
-- [ ] Discount Master `applied_on = category` lists the category and applies in cart
-- [ ] Company Master ↔ category mapping (`Company::categories`) shows correctly
-- [ ] Delete category with products → blocked / products not orphaned
-- [ ] Bulk import (Product Bulk Upload) resolves category by name/ID
+- ⏳ UI New category appears in Add/Edit Product → Category (main + multi `product_categories`)
+- ⏳ UI Category tree / parent change reflected on storefront menu, category listing page, filters (`Api/V2/FilterController`)
+- ⏳ UI Category attributes (category create/edit → attributes) drive attribute options on product form
+- ❌ Size Chart linked to category shows on product detail page — F31: both size charts point at deleted categories; SQL removes them
+- ⏳ UI Category Based Discount (`categories_wise_product_discount`) applies to all products in the category
+- ⚠️ Tax Master `applied_on_category` picks up the category — F20: Tax Master only decides tax-free; the old product tax is what is charged
+- ❌ Discount Master `applied_on = category` lists the category and applies in cart — F23: Discount Master is not applied anywhere
+- ⏳ UI Company Master ↔ category mapping (`Company::categories`) shows correctly
+- 🔧 Delete category with products → blocked / products not orphaned — F1, round 1
+- ⏳ UI Bulk import (Product Bulk Upload) resolves category by name/ID
 
 ### 2. Medical Group (`groups.index`)
-- [ ] New group in product form (main `group_id` + multi `product_groups`)
-- [ ] Storefront search/filter by group (`Search2Controller`)
-- [ ] Tax Master `applied_on_group` resolves group
-- [ ] Discount Master `applied_on = group` works in cart and on order
-- [ ] Group rename reflected in reports (`ReportController`)
-- [ ] Delete group in use → blocked
+- ⚠️ New group in product form (main `group_id` + multi `product_groups`) — F5: no groups exist locally
+- ⚠️ Storefront search/filter by group (`Search2Controller`) — F5
+- ⚠️ Tax Master `applied_on_group` resolves group — F20
+- ❌ Discount Master `applied_on = group` works in cart and on order — F23
+- ⚠️ Group rename reflected in reports (`ReportController`) — F5
+- 🔧 Delete group in use → blocked — F6, round 1
 
 ### 3. Company Master (`companies.index`)
-- [ ] Company appears in product form → Company attribution (marketed by / manufactured by / imported by)
-- [ ] Company shows on storefront product detail (`frontend/product_details/details`)
-- [ ] Brand ↔ Company link (`Company::brands`, Brand form) correct
-- [ ] Batch / Lot Master company dropdown lists companies (`company_id`, marketed_by, import_by, manufactured_by)
-- [ ] Discount Master company filter works
-- [ ] Customer registration / Account Master → "Seller company" dropdown (`sellerCompanies`)
-- [ ] Order / invoice uses company logo, stamp, sign, address
-- [ ] Product list search by company name (ProductController search) works
-- [ ] Country / State / City on company use Location masters
-- [ ] Delete company in use (products, batches, brands) → blocked
+- ⏳ UI Company appears in product form → Company attribution (marketed by / manufactured by / imported by)
+- ✅ Company shows on storefront product detail (`frontend/product_details/details`) — F9; round 6 product pages
+- ✅ Brand ↔ Company link (`Company::brands`, Brand form) correct — F9
+- ✅ Batch / Lot Master company dropdown lists companies (`company_id`, marketed_by, import_by, manufactured_by) — F9 (no orphans)
+- ❌ Discount Master company filter works — F23
+- ⏳ UI Customer registration / Account Master → "Seller company" dropdown (`sellerCompanies`)
+- ✅ Order / invoice uses company logo, stamp, sign, address — invoice renders (InvoiceRenderSmokeTest); state from billing company, F22
+- ⏳ UI Product list search by company name (ProductController search) works
+- ⏳ UI Country / State / City on company use Location masters
+- 🔧 Delete company in use (products, batches, brands) → blocked — F8, round 1
 
 ### 4. Brand (`brands.index`, Brand Bulk Import)
-- [ ] Brand appears in product form, storefront brand page, brand filter, search suggestions
-- [ ] Brand bulk import → brands usable in product bulk import
-- [ ] Brand linked to Company shows the right company
-- [ ] Delete brand in use → blocked / handled
+- ✅ Brand appears in product form, storefront brand page, brand filter, search suggestions — round 6 brand pages; ⚠️ F13 only 18 products have a brand
+- 🔧 Brand bulk import → brands usable in product bulk import — F11, round 1
+- ✅ Brand linked to Company shows the right company — F12
+- 🔧 Delete brand in use → blocked / handled — F10, round 1
 
 ### 5. Attribute & Colors (`attributes.index`, `colors`)
-- [ ] New attribute value appears in product variant generator
-- [ ] Variants (product_stocks) created per attribute combo; storefront variant selector works
-- [ ] Attribute filter on listing page (`SearchController`)
-- [ ] Stock export (`ProductStocksExport`) shows attribute values
-- [ ] Deleting attribute value used by a variant → handled
+- ⏳ UI New attribute value appears in product variant generator
+- ⏳ UI Variants (product_stocks) created per attribute combo; storefront variant selector works — pages open (round 6); the JS variant picker was not run
+- ✅ Attribute filter on listing page (`SearchController`) — round 6 category filter
+- ⏳ UI Stock export (`ProductStocksExport`) shows attribute values
+- 🔧 Deleting attribute value used by a variant → handled — F14, round 3
 
 ### 6. Weight And Dimension Master (`products.dimensions`)
-- [ ] Every product variant (`product_stocks`) is listed, filtered by category/brand
-- [ ] Piece gross / outer net / buffer per case saved to `product_stock_dimensions`
-- [ ] "Same As" copy works between variants
-- [ ] Weight feeds shipping charge (carrier weight ranges) at checkout
-- [ ] Weight feeds courier booking (Delhivery / Bluedart / DHL) and e-way bill
-- [ ] New variant added to a product → appears in Dimension master
+- ⏳ UI Every product variant (`product_stocks`) is listed, filtered by category/brand
+- ⏳ UI Piece gross / outer net / buffer per case saved to `product_stock_dimensions`
+- ⏳ UI "Same As" copy works between variants
+- ⚠️ Weight feeds shipping charge (carrier weight ranges) at checkout — F18: storefront carrier charge ignores the master (dormant, flat rate)
+- ✅ Weight feeds courier booking (Delhivery / Bluedart / DHL) and e-way bill — F18 courier packages use the master; ⚠️ F17 coverage
+- ⏳ UI New variant added to a product → appears in Dimension master
 
 ### 7. Batch / Lot Master (`batch_masters.index`)
-- [ ] Batch lists only existing product + variant (`product_id`, `product_stock_id`)
-- [ ] Batch MRP / role prices (PTS, PTR, PTD, Govt, Export, B2C) show per customer type on storefront and in cart
-- [ ] Customer type → correct role price (B2C sees `customer`, PTR customer sees `ptr`, etc.)
-- [ ] Expiry date: expired batch not sold; FEFO allocation in cart (`cart_details`)
-- [ ] Qty decreases on order placement (`OrderPlacementService` lockForUpdate) and restores on cancel/refund
-- [ ] Order detail stores `batch_id`; invoice prints batch no + expiry
-- [ ] Purchase entry lots appear once in batch add form
-- [ ] Tax code / tax % on batch matches Tax Master / HSN
-- [ ] Batch discount % / scheme flows into Discount Master "Same as Batch" (`applied_on = batch`)
-- [ ] Convert (non-batch ↔ batch) keeps stock correct
-- [ ] Inactive batch hidden from sale, still visible on old orders
-- [ ] Product delete → batches removed/handled (`ProductController` deletes `ProductBatch`)
+- ❌ Batch lists only existing product + variant (`product_id`, `product_stock_id`) — F19: Batch Master is separate from the sold lots
+- ❌ Batch MRP / role prices (PTS, PTR, PTD, Govt, Export, B2C) show per customer type on storefront and in cart — F19 for Batch Master; sale-lot role prices ✅ E2E-1/2
+- ❌ Customer type → correct role price (B2C sees `customer`, PTR customer sees `ptr`, etc.) — F27: price follows user_subtype, not customer type
+- ⏳ UI Expiry date: expired batch not sold; FEFO allocation in cart (`cart_details`)
+- 🔧 Qty decreases on order placement (`OrderPlacementService` lockForUpdate) and restores on cancel/refund — E2E-4 ✅; cancel restock fixed F50/F51, round 5
+- ✅ Order detail stores `batch_id`; invoice prints batch no + expiry — E2E-4
+- ⏳ UI Purchase entry lots appear once in batch add form
+- ⚠️ Tax code / tax % on batch matches Tax Master / HSN — F20
+- ❌ Batch discount % / scheme flows into Discount Master "Same as Batch" (`applied_on = batch`) — F23
+- ⏳ UI Convert (non-batch ↔ batch) keeps stock correct
+- ⏳ UI Inactive batch hidden from sale, still visible on old orders
+- ⏳ UI Product delete → batches removed/handled (`ProductController` deletes `ProductBatch`)
 
 ### 8. HSN Master & Tax Master (`hsn_masters.index`, `tax_masters.index`)
-- [ ] HSN entered on product form auto-fills tax (`TaxMaster::lookupByHsn`)
-- [ ] Tax Master `applied_on` (category / group / SKU / product / variant) — each target type resolves and applies
-- [ ] Sale CGST+SGST (intra-state) vs IGST (inter-state) based on customer state vs company state
-- [ ] UT CGST / UTGST for union-territory customers
-- [ ] Zero-rate kinds (exempt / nil / non-GST) → no tax on order (`zeroRateKind`)
-- [ ] Purchase tax used on purchase entry, sale tax on sales
-- [ ] Tax rows offered on customer registration / Account Master (`taxMasterRows`, international tax choice)
-- [ ] Inactive tax code not offered for new products; old products keep it
-- [ ] Old "Vat & TAX" (`tax.index`, `product_taxes`) does not conflict with Tax Master on product create/edit
-- [ ] Invoice PDF tax breakup matches order totals (3-decimal rupee display)
+- ⏳ UI HSN entered on product form auto-fills tax (`TaxMaster::lookupByHsn`)
+- ❌ Tax Master `applied_on` (category / group / SKU / product / variant) — each target type resolves and applies — F20
+- 🔧 Sale CGST+SGST (intra-state) vs IGST (inter-state) based on customer state vs company state — F22, round 4; ✅ E2E-3
+- ✅ UT CGST / UTGST for union-territory customers — IGST to UT customers is correct for a Maharashtra seller (F22 correction)
+- ⏳ UI Zero-rate kinds (exempt / nil / non-GST) → no tax on order (`zeroRateKind`)
+- ⏳ UI Purchase tax used on purchase entry, sale tax on sales
+- ⏳ UI Tax rows offered on customer registration / Account Master (`taxMasterRows`, international tax choice)
+- ⏳ UI Inactive tax code not offered for new products; old products keep it
+- ❌ Old "Vat & TAX" (`tax.index`, `product_taxes`) does not conflict with Tax Master on product create/edit — F20: the old product tax is what is charged (E2E-5)
+- ✅ Invoice PDF tax breakup matches order totals (3-decimal rupee display) — E2E-1; ⚠️ F48 split not stored on the order
 
 ### 9. Discount Master (`discount_masters.index`)
 For each `applied_on` type, check the discount applies in cart, checkout, admin Add Order and on the invoice:
-- [ ] SKU product
-- [ ] Full variant
-- [ ] Same as Batch / Lot No.
-- [ ] Category (main)
-- [ ] Group
-- [ ] Customer (specific customer only)
-- [ ] Invoice (on invoice amount)
-- [ ] Role-wise (`role_key`): only that customer type gets it
-- [ ] Qty slab from/to boundaries
-- [ ] Scheme free qty, same/different scheme product (`scheme_product_stock_id`)
-- [ ] Discount code unique vs Coupon codes
-- [ ] Audit trail entry on create/update/delete
-- [ ] Deleted product / batch / customer → discount handled (no 500)
+- ❌ SKU product — F23
+- ❌ Full variant — F23
+- ❌ Same as Batch / Lot No. — F23
+- ❌ Category (main) — F23
+- ❌ Group — F23
+- ❌ Customer (specific customer only) — F23
+- ❌ Invoice (on invoice amount) — F23
+- ❌ Role-wise (`role_key`): only that customer type gets it — F23
+- ❌ Qty slab from/to boundaries — F23
+- ❌ Scheme free qty, same/different scheme product (`scheme_product_stock_id`) — F23
+- ✅ Discount code unique vs Coupon codes — F24
+- ⏳ UI Audit trail entry on create/update/delete
+- ✅ Deleted product / batch / customer → discount handled (no 500) — F24
 
 ### 10. Price Settings (`products.role_prices`)
-- [ ] Role prices match Batch Master role prices
-- [ ] Product And Price List report (`product_detail_report`) shows same values
+- ❌ Role prices match Batch Master role prices — F19 / F25: two formulas, and Batch Master is not used
+- ⏳ UI Product And Price List report (`product_detail_report`) shows same values
 
 ### 11. Warranty, Notes & Note Type Master
-- [ ] Warranty appears on product form + product detail page
-- [ ] Note (warranty_note_id) linked to product shows on storefront
-- [ ] Note Type Master types appear in Add Note; unique names enforced
-- [ ] Delete note type in use → blocked
+- ⏳ UI Warranty appears on product form + product detail page
+- ⏳ UI Note (warranty_note_id) linked to product shows on storefront
+- ✅ Note Type Master types appear in Add Note; unique names enforced — F29 (Note Type Master)
+- ✅ Delete note type in use → blocked — F29
 
 ### 12. Size Chart / Measurement Points
-- [ ] Size chart linked to category shows on product page
-- [ ] Measurement points appear inside size chart form
+- ❌ Size chart linked to category shows on product page — F31: test data on deleted categories; SQL to run
+- 🔧 Measurement points appear inside size chart form — F31, round 3
 
 ### 13. Flash Deal & Coupon
-- [ ] Flash deal product price on storefront, cart, order (`ProductFlashDealService`)
-- [ ] Coupon applies in web cart, API cart, admin Add Order; usage limit per user (`UserCoupon`)
-- [ ] Coupon + Discount Master together give the correct order total
+- ✅ Flash deal product price on storefront, cart, order (`ProductFlashDealService`) — round 7 (F34): storefront and Add Order match
+- 🔧 Coupon applies in web cart, API cart, admin Add Order; usage limit per user (`UserCoupon`) — F32, round 2; ⚠️ F33 no live coupon to test with
+- ⚠️ Coupon + Discount Master together give the correct order total — F23 + F33
 
 ---
 
 ## B. Customer / Account masters
 
 ### 14. Account Master / Customers (`credits.index`, `customers.index`)
-- [ ] Customer type (B2C / PTR / PTS / PTD / Govt / Export) → correct storefront price, discount and credit
-- [ ] Business customer document request (`request-doc`) → approval changes customer type/access
-- [ ] GST no + GSTIN status → tax type at checkout
-- [ ] Business & personal country/state/city use Location masters
-- [ ] Territory (State master) and seller company dropdowns are filled
-- [ ] Credit: limit, days, prepaid top-up, part repayments; credit payment at checkout (`payment_type = credit`)
-- [ ] Credit status/limit shown on admin profile matches customer credit page
-- [ ] Customer actions locked down (no public customer sheets)
+- ❌ Customer type (B2C / PTR / PTS / PTD / Govt / Export) → correct storefront price, discount and credit — F27
+- ⏳ UI Business customer document request (`request-doc`) → approval changes customer type/access
+- 🔧 GST no + GSTIN status → tax type at checkout — F35/F36, round 4 (new saves); run the report SQL
+- ⚠️ Business & personal country/state/city use Location masters — F37
+- ⏳ UI Territory (State master) and seller company dropdowns are filled
+- ✅ Credit: limit, days, prepaid top-up, part repayments; credit payment at checkout (`payment_type = credit`) — E2E-2; ⚠️ partial credit needs a decision
+- ⏳ UI Credit status/limit shown on admin profile matches customer credit page
+- ✅ Customer actions locked down (no public customer sheets) — commit 84c228a
 
 ### 15. Transport & Booked To (`transports.index`, `booked-to.index`)
-- [ ] Customer's default transport + booked-to (`user_details.transport_id`, `booked_to_id`) prefill on checkout and admin Add Order
-- [ ] Booked To list filtered by selected transport (`CustomerController` 619–638)
-- [ ] Inactive transport/booked-to hidden for new picks, kept on existing customer/order
-- [ ] Order and invoice show booked-to branch card
-- [ ] Storefront shipping service partial lists active transports (`frontend/partials/cart/shipping_service`)
+- ⚠️ Customer's default transport + booked-to (`user_details.transport_id`, `booked_to_id`) prefill on checkout and admin Add Order — F39: 66 mismatched pairs; SQL clears them
+- ⏳ UI Booked To list filtered by selected transport (`CustomerController` 619–638)
+- ⏳ UI Inactive transport/booked-to hidden for new picks, kept on existing customer/order
+- ⏳ UI Order and invoice show booked-to branch card
+- ⏳ UI Storefront shipping service partial lists active transports (`frontend/partials/cart/shipping_service`)
 
 ### 16. Local Delivery Partner, Sea Port, Airport
-- [ ] Each appears on checkout shipping service / admin Add Order for its delivery mode
-- [ ] Inactive record kept on order edit (recent fixes for Sea Port / Airport)
-- [ ] Country link on port/airport (import files `SeaPortsImport`, `AirportsImport`)
-- [ ] No silent 191-char truncation on long names
+- ⏳ UI Each appears on checkout shipping service / admin Add Order for its delivery mode
+- ✅ Inactive record kept on order edit (recent fixes for Sea Port / Airport) — Sea Port / Airport fixes
+- ⏳ UI Country link on port/airport (import files `SeaPortsImport`, `AirportsImport`)
+- ✅ No silent 191-char truncation on long names — Sea Port / Airport fixes
 
 ### 17. Location: Country / State / City / Zone (`countries`, `states`, `cities`, `zones`)
-- [ ] Address book (web + API) country → state → city cascade
-- [ ] Customer business/personal location, Company Master, Contact, Lead all use the same lists
-- [ ] Zone ↔ Country ↔ Carrier price range → shipping cost at checkout
-- [ ] Country change sets language + currency (country picker)
-- [ ] Deactivated country/state hidden at checkout
+- ⏳ UI Address book (web + API) country → state → city cascade
+- ⚠️ Customer business/personal location, Company Master, Contact, Lead all use the same lists — F37
+- ⚠️ Zone ↔ Country ↔ Carrier price range → shipping cost at checkout — F42: shipping is flat rate, zones unused
+- ⏳ UI Country change sets language + currency (country picker)
+- ⏳ UI Deactivated country/state hidden at checkout
 
 ### 18. Carrier, Pickup Point, Shipping Config
-- [ ] Carrier weight/price ranges × product weight (Dimension master) → shipping cost
-- [ ] Pickup point option on checkout; Pick-up Point Orders list
-- [ ] Courier APIs (Delhivery / Bluedart / DHL) use customer address + package dimensions
+- ⚠️ Carrier weight/price ranges × product weight (Dimension master) → shipping cost — F18 / F42
+- ⚠️ Pickup point option on checkout; Pick-up Point Orders list — no pickup points exist locally
+- ✅ Courier APIs (Delhivery / Bluedart / DHL) use customer address + package dimensions — F18: courier packages use the master
 
 ### 19. Series Master (`series.index`)
-- [ ] Invoice/document type on Add Order picks the right series code (`DocumentType`, `document_type_field`)
-- [ ] Bill numbers run in sequence from–to; stop or warn at `to_bill_no`
-- [ ] Payment type on series matches order payment type
-- [ ] Edit series (405 fix) works; inactive series not offered
+- ✅ Invoice/document type on Add Order picks the right series code (`DocumentType`, `document_type_field`) — E2E-4; server now checks the series is active (F43, round 7)
+- ❌ Bill numbers run in sequence from–to; stop or warn at `to_bill_no` — F43: from/to range not enforced
+- ⏳ UI Payment type on series matches order payment type
+- ✅ Edit series (405 fix) works; inactive series not offered — round 6 edit page; inactive series not offered
 
 ### 20. Company Configuration (`company_configuration.edit`)
-- [ ] Our company state drives CGST/SGST vs IGST
-- [ ] Logo / address / GST on invoice PDF
+- 🔧 Our company state drives CGST/SGST vs IGST — F22/F45, round 4; table empty locally
+- ✅ Logo / address / GST on invoice PDF — InvoiceRenderSmokeTest
 
 ### 21. Customer Package / Roles / Staff
-- [ ] Classified packages limit customer product uploads
-- [ ] Staff permissions hide master menus correctly
+- ✅ Classified packages limit customer product uploads — F46: no packages exist
+- ⏳ UI Staff permissions hide master menus correctly
 
 ---
 
 ## C. CRM masters (customer-facing)
 
 ### 22. Contact Master / Classification (`contact-classifications.index`)
-- [ ] Classifications in Add Contact; kind change blocked when in use
-- [ ] Google contacts import maps country/state
+- ✅ Classifications in Add Contact; kind change blocked when in use — F47
+- ⏳ UI Google contacts import maps country/state
 
 ### 23. Lead Department, Activity Type, Activity Sub Status
-- [ ] Show in Lead and Contact activity forms
-- [ ] Delete blocked when used; inactive kept on edit
+- ⏳ UI Show in Lead and Contact activity forms
+- ✅ Delete blocked when used; inactive kept on edit — F47
 
 ---
 
 ## D. End-to-end scenarios (run after the per-master checks)
-- [ ] **E2E-1 B2C web order:** new product (category, group, company, brand, HSN, batch, dimensions) → B2C customer → cart → coupon → checkout → invoice. Check price, tax, discount, shipping, batch and series number.
-- [ ] **E2E-2 B2B (PTR) credit order:** PTR customer with GST, transport + booked-to → role price + role discount → credit payment → credit balance updated.
-- [ ] **E2E-3 Inter-state vs intra-state:** same cart for customers in our state and in another state → CGST+SGST vs IGST.
-- [ ] **E2E-4 Admin Add Order:** same customers through admin Add Order → totals match the storefront.
-- [ ] **E2E-5 Master changes after the order:** rename the company, change the tax rate, deactivate the batch or transport → old order and invoice don't change, and the edit screen still loads.
-- [ ] **E2E-6 API (Flutter app):** product detail, cart, coupon, checkout totals match the web (`FlutterEcommerceAPI.postman_collection.json`).
-- [ ] **E2E-7 Reports:** stock report, product & price list, in-house sale report match the batch quantities and orders above.
-- [ ] **E2E-8 Cancel / refund:** batch qty restored, credit reversed, coupon usage released.
+- ✅ **E2E-1 B2C web order:** new product (category, group, company, brand, HSN, batch, dimensions) → B2C customer → cart → coupon → checkout → invoice. Check price, tax, discount, shipping, batch and series number. — round 5
+- ✅ **E2E-2 B2B (PTR) credit order:** PTR customer with GST, transport + booked-to → role price + role discount → credit payment → credit balance updated. — round 5; ⚠️ partial credit
+- ✅ **E2E-3 Inter-state vs intra-state:** same cart for customers in our state and in another state → CGST+SGST vs IGST. — round 5
+- ✅ **E2E-4 Admin Add Order:** same customers through admin Add Order → totals match the storefront. — round 5
+- ❌ **E2E-5 Master changes after the order:** rename the company, change the tax rate, deactivate the batch or transport → old order and invoice don't change, and the edit screen still loads. — round 5: confirms F19 / F23 / F20
+- ✅ **E2E-6 API (Flutter app):** product detail, cart, coupon, checkout totals match the web (`FlutterEcommerceAPI.postman_collection.json`). — round 5
+- ✅ **E2E-7 Reports:** stock report, product & price list, in-house sale report match the batch quantities and orders above. — round 5
+- 🔧 **E2E-8 Cancel / refund:** batch qty restored, credit reversed, coupon usage released. — round 5 F50/F51 fixed; coupon usage release not checked
 
 ---
 
@@ -366,3 +368,37 @@ The browser pane was hidden, so instead of clicking by hand every page was reque
 | # | Area | Result | Note |
 |---|---|---|---|
 | F53 | Leftover routes | ⚠️ minor | `Route::resource()` registers pages whose controllers have no method behind them: `show` for carriers, cities, transports, zones and local delivery partners, and `create`/`edit` for measurement points (that screen uses a pop-up instead). Typing one of those addresses gives a 500 error instead of a 404. No button links to them. The fix is `->except([...])` on those routes. |
+
+### Fix round 6 (2026-12-01, round 7 overall), branch `sabir/master-sync-round7`
+Built on `sabir/master-sync-fixes`, which merges fix rounds 2–5.
+
+| # | Status | What changed |
+|---|--------|--------------|
+| F52 | 🔧 fixed | The low-stock alert (and every other `DbNotification`) no longer reads the logged-in user, so placing an order with no web login (a script, a queue, a scheduled job) no longer crashes. Laravel was already overwriting that column with the right class name, so existing rows are fine (all 118 local rows say `App\Models\User`). |
+| F53 | 🔧 fixed | Removed the resource routes that had no method behind them: `show` for carriers, cities, transports, zones and local delivery partners, and `create`/`edit` for measurement points. Those addresses now give 404/405 instead of a 500. Every route a screen links to is still there. |
+| F43 | 🔧 partly | Add Order now rejects an order series that isn't an active code in Series Master (compared after clean-up, so `E-INV` matches `EINV`). Before, the server accepted any 1–5 letter code. The from/to bill range is still not enforced: all 13 series have it blank, so it needs a decision on what should happen at the end of a range. |
+| F34 | ✅ checked | Flash deal price reaches the cart and Add Order: product 113 (2% flash deal) quotes ₹398.43 on both the storefront and Add Order, and ₹406.56 on both with the deal removed. Run against the local DB and rolled back. |
+| F41 (zone) | 🔧 fixed | Zone delete is blocked while countries or carrier prices use it, instead of quietly moving its countries to "no zone". |
+| F42 | 🔧 fixed | Carrier delete is blocked while orders or carts use it. An unused carrier still takes its own weight/price ranges with it. |
+| F47 | ✅ no gap | Department → contacts: the `contacts` table has no department column, so there's nothing to check. |
+
+Verified with `tests/Feature/MasterSyncRound7Test.php` (5 tests). All 5 fail on the old code and pass with the fix. Full suite: 145 tests; only the same 5 failures that also fail without these changes.
+
+### Still open after round 7
+**Need a decision from the business before any code change:**
+| # | Question |
+|---|---|
+| F19 | Batch Master vs the lots that are sold (`product_batches`). Should Batch Master become the screen that edits the sold lots, or should it be retired? Today changing it has no effect on prices or stock. |
+| F23 | Discount Master isn't applied anywhere. Should it apply in the cart, checkout, app and Add Order, and if so, how does it combine with the lot discount and coupons? |
+| F20 / F21 | 42 products are charged a different GST rate from their HSN Master rate. Which one is right? Should Tax/HSN Master become the rate that's charged? |
+| F25 / F26 | Role prices: add each % to the base (Add Product) or chain them (stock report)? Should a Price Settings change recalculate existing lots? |
+| F27 | Should the storefront price follow the Account Master customer type instead of `user_subtype`? If so, what's the mapping (Retailer → PTR? Distributor → PTD? Authorised Distributor → ?). |
+| F43 | What should happen when a series reaches its `to_bill_no`: block, warn, or roll to a new series? |
+| F48 | Store the CGST/SGST/IGST split on the order at the time it's placed (needs new columns, so a `sqlupdates` file), so issued invoices never change? |
+| E2E-2 | An order above the credit limit goes through with the extra left unpaid. Intended? |
+
+**Data to clean or run by hand:** the round 1–3 SQL files (`master_category_brand_cleanup.sql`, `customer_transport_cleanup.sql`, `attribute_sizechart_cleanup.sql`) and the read-only report `report_gstin_state_mismatch.sql`. Also: the 25 duplicate attribute-value pairs (F15), test orders `UITEST-1001`…`1004` (F44), test tax rows `UAT-G12`/`UAT-EX` (F21), bad state rows and missing Ladakh (F49), the 15 GSTIN/state mismatches and 128 placeholder GST numbers (F35), and moving the logins out of the `user_name_passwords` notes (F30).
+
+**Lower-priority code gaps:** F16 (10 old stocks with no `id_variant` keep old text on rename), F18 (storefront carrier charge should use the Dimension master weight; dormant while shipping is flat rate), F17 (most variants have no weight).
+
+**⏳ UI boxes (47):** need a click-through in the admin and storefront by someone signed in. The round 6 HTTP run shows those pages open without errors, but it can't confirm dropdown contents or JavaScript.

@@ -7,6 +7,7 @@ use App\Models\Carrier;
 use App\Models\CarrierRange;
 use App\Models\CarrierRangePrice;
 use App\Models\Zone;
+use App\Support\MasterGuard;
 use Illuminate\Http\Request;
 
 class CarrierController extends Controller
@@ -150,7 +151,18 @@ class CarrierController extends Controller
     public function destroy($id)
     {
         $carrier = Carrier::findOrFail($id);
-        
+
+        // Orders and carts keep the carrier id, so a carrier they use can't be deleted.
+        $inUse = MasterGuard::usage([
+            'orders' => [translate('orders'), fn ($query) => $query->where('carrier_id', $carrier->id)],
+            'carts' => [translate('cart items'), fn ($query) => $query->where('carrier_id', $carrier->id)],
+        ]);
+        if ($inUse !== []) {
+            flash(translate('This carrier is still in use and was not deleted') . ': ' . implode(', ', $inUse) . '.')->error();
+            return back();
+        }
+
+        // Its own weight/price ranges go with it.
         $carrier->carrier_ranges()->delete();
         $carrier->carrier_range_prices()->delete();
         

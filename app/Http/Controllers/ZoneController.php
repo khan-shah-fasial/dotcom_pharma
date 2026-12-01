@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\ZoneRequest;
 use App\Models\Country;
 use App\Models\Zone;
+use App\Support\MasterGuard;
 
 
 class ZoneController extends Controller
@@ -76,7 +77,16 @@ class ZoneController extends Controller
     {
         $zone = Zone::findOrFail($id);
 
-        Country::where('zone_id', $zone->id)->update(['zone_id' => 0]);
+        // Deleting used to move its countries to "no zone" silently, which drops
+        // them out of carrier shipping prices. Ask for them to be moved first.
+        $inUse = MasterGuard::usage([
+            'countries' => [translate('countries'), fn ($query) => $query->where('zone_id', $zone->id)],
+            'carrier_range_prices' => [translate('carrier prices'), fn ($query) => $query->where('zone_id', $zone->id)],
+        ]);
+        if ($inUse !== []) {
+            flash(translate('This zone is still in use and was not deleted') . ': ' . implode(', ', $inUse) . '. ' . translate('Move its countries to another zone first.'))->error();
+            return back();
+        }
 
         Zone::destroy($id);
 

@@ -1074,7 +1074,13 @@ class OrderController extends Controller
                 'document_type_custom' => ['nullable', 'required_if:document_type,__not_in_list__', 'string', 'max:255'],
                 'payment_type' => ['required', Rule::in(array_keys(InvoiceType::paymentTerms($invoiceType)))],
                 'order_no_preview' => ['nullable', 'string', 'max:191'],
-                'order_code_letter' => ['required', 'string', 'max:5', 'regex:/^[A-Za-z0-9]{1,5}$/'],
+                'order_code_letter' => ['required', 'string', 'max:5', 'regex:/^[A-Za-z0-9]{1,5}$/', function ($attribute, $value, $fail) {
+                    // The series must be an active Series Master code. Skipped only when no active series exist at all.
+                    $activeCodes = \App\Models\SeriesMaster::activeCodes();
+                    if (!empty($activeCodes) && !in_array(\App\Models\SeriesMaster::normalizeCode($value), $activeCodes, true)) {
+                        $fail(translate('The order series is not an active series in Series Master.'));
+                    }
+                }],
                 'order_date' => ['required', 'date'],
                 'order_time' => ['required', 'date_format:H:i'],
                 'cases' => ['nullable', 'integer', 'min:0'],
