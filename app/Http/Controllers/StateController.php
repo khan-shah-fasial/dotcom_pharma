@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use App\Models\State;
 use App\Models\Country;
+use App\Support\MasterGuard;
 
 class StateController extends Controller
 {
@@ -118,7 +119,26 @@ class StateController extends Controller
      */
     public function destroy($id)
     {
-        State::destroy($id);
+        $state = State::findOrFail($id);
+
+        // Hard delete with no check: addresses, customers, companies, leads and
+        // cities all keep the state id, and the CGST/SGST vs IGST split reads it.
+        $stateId = $state->id;
+        $inUse = MasterGuard::usage([
+            'cities' => [translate('cities'), fn ($query) => $query->where('state_id', $stateId)],
+            'addresses' => [translate('addresses'), fn ($query) => $query->where('state_id', $stateId)],
+            'user_details' => [translate('customers'), fn ($query) => $query->where(fn ($inner) => $inner->where('state_id', $stateId)->orWhere('state_id_business', $stateId))],
+            'companies' => [translate('companies'), fn ($query) => $query->where('state_id', $stateId)],
+            'company_configurations' => [translate('company configuration'), fn ($query) => $query->where('state_id', $stateId)],
+            'leads' => [translate('leads'), fn ($query) => $query->where('state_id', $stateId)],
+            'directory_contacts' => [translate('contacts'), fn ($query) => $query->where('state_id', $stateId)],
+        ]);
+        if ($inUse !== []) {
+            flash(translate('This state is still in use and was not deleted') . ': ' . implode(', ', $inUse) . '.')->error();
+            return redirect()->route('states.index');
+        }
+
+        $state->delete();
 
         flash(translate('State has been deleted successfully'))->success();
         return redirect()->route('states.index');

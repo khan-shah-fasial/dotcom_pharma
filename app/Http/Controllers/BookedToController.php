@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\BookedTo;
 use App\Models\Transport;
 use App\Models\Upload;
+use App\Support\MasterGuard;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
 
@@ -169,7 +170,19 @@ class BookedToController extends Controller
 
     public function destroy($id)
     {
-        BookedTo::destroy($id);
+        $bookedTo = BookedTo::findOrFail($id);
+
+        // Had no check at all: 36 customers point at a deleted Booked To.
+        $inUse = MasterGuard::usage([
+            'user_details' => [translate('customers (default booked to)'), fn ($query) => $query->where('booked_to_id', $bookedTo->id)],
+            'orders' => [translate('orders'), fn ($query) => $query->where('booked_to_id', $bookedTo->id)],
+        ]);
+        if ($inUse !== []) {
+            flash(translate('This booked to branch is still in use and was not deleted') . ': ' . implode(', ', $inUse) . '.')->error();
+            return redirect()->route('booked-to.index');
+        }
+
+        $bookedTo->delete();
         flash(translate('Booked To has been deleted successfully'))->success();
         return redirect()->route('booked-to.index');
     }

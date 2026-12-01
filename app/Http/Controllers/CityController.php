@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use App\Models\City;
 use App\Models\CityTranslation;
 use App\Models\State;
+use App\Support\MasterGuard;
 
 class CityController extends Controller
 {
@@ -116,6 +117,20 @@ class CityController extends Controller
     public function destroy($id)
     {
         $city = City::findOrFail($id);
+
+        $cityId = $city->id;
+        $inUse = MasterGuard::usage([
+            'addresses' => [translate('addresses'), fn ($query) => $query->where('city_id', $cityId)],
+            'user_details' => [translate('customers'), fn ($query) => $query->where(fn ($inner) => $inner->where('city_id', $cityId)->orWhere('city_id_business', $cityId))],
+            'companies' => [translate('companies'), fn ($query) => $query->where('city_id', $cityId)],
+            'company_configurations' => [translate('company configuration'), fn ($query) => $query->where('city_id', $cityId)],
+            'leads' => [translate('leads'), fn ($query) => $query->where('city_id', $cityId)],
+        ]);
+        if ($inUse !== []) {
+            flash(translate('This city is still in use and was not deleted') . ': ' . implode(', ', $inUse) . '.')->error();
+            return redirect()->route('cities.index');
+        }
+
         $city->city_translations()->delete();
         City::destroy($id);
 
