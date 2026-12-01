@@ -1126,6 +1126,19 @@ class RegisterController extends Controller
         ];
 
         $validator = Validator::make($request->all(), $rules, $messages);
+        // GSTIN must be real and registered in the business state chosen here.
+        $validator->after(function ($validator) use ($request) {
+            if (Session::get('reg_locality') !== 'domestic') {
+                return;
+            }
+            $problem = \App\Support\GstState::gstinProblem(
+                $request->input('gst_no'),
+                \App\Support\GstState::stateNameById($request->input('state_id'))
+            );
+            if ($problem) {
+                $validator->errors()->add('gst_no', $problem);
+            }
+        });
 
         if ($validator->fails()) {
 
