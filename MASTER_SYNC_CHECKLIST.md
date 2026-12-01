@@ -297,3 +297,14 @@ Verified with `tests/Feature/ProductMasterGuardTest.php` (9 tests, all pass, run
 | F41 | 🔧 fixed | State delete is blocked while cities, addresses, customers, companies, company configuration, leads or contacts use it. City delete is blocked while addresses, customers, companies, company configuration or leads use it. |
 
 Verified with `tests/Feature/LogisticsMasterGuardTest.php` (7 tests, all pass). Full suite: 126 tests; only the same 5 failures that also fail without these changes.
+
+### Fix round 3 (2026-11-27), branch `sabir/master-sync-attribute-guards`
+| # | Status | What changed |
+|---|--------|--------------|
+| F14 | 🔧 fixed + SQL | Attribute delete is blocked while products use it (its options or attribute list) or a size chart uses one of its values. An unused attribute is now deleted together with its values and category filter links, instead of leaving them behind. Value delete is blocked while a product's options, a variant or a size chart uses it. `sqlupdates/attribute_sizechart_cleanup.sql` removes the 6 orphan values. |
+| F15 | 🔧 fixed (new data) | Attribute names must be unique. A value can't be added twice to the same attribute, ignoring case and spaces. A value can't be moved to another attribute when edited, because products store values per attribute. The 25 existing duplicate pairs are **not** merged, since variants point at one id or the other. The SQL file has a query to list them. Color delete is blocked while a product or variant uses the color. Color codes were already unique for new entries. |
+| F28 | 🔧 fixed | Warranty delete is blocked while products use it. |
+| F29 | 🔧 fixed | Note delete is blocked while a product uses it as its warranty note. |
+| F31 | 🔧 fixed + SQL | Measurement point delete is blocked while a size chart uses it. The SQL file deletes the 2 test size charts on deleted categories, plus any size chart rows pointing at deleted charts, points or values. Dry run on local, rolled back: 6 + 0 + 2 + 2 + 0 rows. |
+
+Verified with `tests/Feature/AttributeMasterGuardTest.php` (6 tests, all pass). Full suite: 132 tests; only the same 5 failures that also fail without these changes.

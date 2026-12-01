@@ -151,6 +151,16 @@ class NoteController extends Controller
     public function destroy(Note $note)
     {
         $note = Note::findOrFail($note->id);
+
+        // Products can show a note as their warranty note.
+        $inUse = \App\Support\MasterGuard::usage([
+            'products' => [translate('products (warranty note)'), fn ($query) => $query->where('warranty_note_id', $note->id)],
+        ]);
+        if ($inUse !== []) {
+            flash(translate('This note is still in use and was not deleted') . ': ' . implode(', ', $inUse) . '.')->error();
+            return back();
+        }
+
         $note->note_translations()->delete();
         $note->delete();
         flash(translate('Note has been deleted successfully!'))->success();

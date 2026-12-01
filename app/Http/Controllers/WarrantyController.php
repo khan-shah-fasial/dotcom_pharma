@@ -120,6 +120,15 @@ class WarrantyController extends Controller
     public function destroy($id)
     {
         $warranty = Warranty::findOrFail($id);
+
+        $inUse = \App\Support\MasterGuard::usage([
+            'products' => [translate('products'), fn ($query) => $query->where('warranty_id', $warranty->id)],
+        ]);
+        if ($inUse !== []) {
+            flash(translate('This warranty is still in use and was not deleted') . ': ' . implode(', ', $inUse) . '.')->error();
+            return back();
+        }
+
         $warranty->warranty_translations()->delete();
         Warranty::destroy($id);
 
