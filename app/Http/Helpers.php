@@ -3888,18 +3888,56 @@ if (!function_exists('customer_purchase_payment_done')) {
 }
 
 if (!function_exists('product_restock')) {
-    function product_restock($orderDetail)
+    /**
+     * Put an order line's quantity back into stock (cancel / delete).
+     *
+     * $statusBefore is the line's delivery status *before* the caller changed
+     * it. Callers set the line to "cancelled" first, so the old check against
+     * the current status never saw "delivered": delivered goods went back into
+     * stock, and cancelling twice restocked twice.
+     *
+     * The stock row is found through the line's batch (batch -> product_stock_id)
+     * before falling back to the variant text, because the variant label can be
+     * renamed after the order (attribute value rename) and then nothing matched.
+     */
+    function product_restock($orderDetail, ?string $statusBefore = null)
     {
+        $statusBefore = $statusBefore ?? (string) $orderDetail->delivery_status;
+        if (in_array($statusBefore, ['delivered', 'cancelled'], true)) {
+            return;
+        }
+
         $variant = $orderDetail->variation;
         if ($orderDetail->variation == null) {
             $variant = '';
         }
 
-        $product_stock = ProductStock::where('product_id', $orderDetail->product_id)
-            ->where('variant', $variant)
-            ->first();
+        $product_stock = null;
+        if (!empty($orderDetail->batch_id)) {
+            $lineBatch = ProductBatch::find($orderDetail->batch_id);
+            if ($lineBatch && (int) $lineBatch->product_id === (int) $orderDetail->product_id) {
+                $product_stock = ProductStock::find($lineBatch->product_stock_id);
+            }
+        }
+        if ($product_stock === null) {
+            $product_stock = ProductStock::where('product_id', $orderDetail->product_id)
+                ->where('variant', $variant)
+                ->first();
+        }
+        if ($product_stock === null && ProductStock::where('product_id', $orderDetail->product_id)->count() === 1) {
+            $product_stock = ProductStock::where('product_id', $orderDetail->product_id)->first();
+        }
+        if ($product_stock === null) {
+            \Illuminate\Support\Facades\Log::warning('product_restock: no stock row found, quantity not returned', [
+                'order_detail_id' => $orderDetail->id,
+                'product_id' => $orderDetail->product_id,
+                'variation' => $variant,
+                'quantity' => $orderDetail->quantity,
+            ]);
+            return;
+        }
 
-        if ($product_stock != null && $orderDetail->delivery_status != 'delivered') {
+        if ($product_stock != null) {
             $product = $product_stock->product;
             if (!(bool) ($orderDetail->is_scheme ?? false)) {
                 $product->num_of_sale -= $orderDetail->quantity;

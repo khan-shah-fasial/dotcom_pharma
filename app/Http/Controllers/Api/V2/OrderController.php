@@ -425,9 +425,10 @@ class OrderController extends Controller
             $order->save();
 
             foreach ($order->orderDetails as $key => $orderDetail) {
+                $statusBefore = (string) $orderDetail->delivery_status;
                 $orderDetail->delivery_status = 'cancelled';
                 $orderDetail->save();
-                product_restock($orderDetail);
+                product_restock($orderDetail, $statusBefore);
             }
 
             \App\Models\CreditUse::releaseForOrder($order);

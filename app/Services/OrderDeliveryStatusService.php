@@ -58,20 +58,22 @@ class OrderDeliveryStatusService
 
         if ($actor && $actor->user_type == 'seller') {
             foreach ($order->orderDetails->where('seller_id', $actor->id) as $orderDetail) {
+                $statusBefore = (string) $orderDetail->delivery_status;
                 $orderDetail->delivery_status = $status;
                 $orderDetail->save();
 
                 if ($status == 'cancelled') {
-                    product_restock($orderDetail);
+                    product_restock($orderDetail, $statusBefore);
                 }
             }
         } else {
             foreach ($order->orderDetails as $orderDetail) {
+                $statusBefore = (string) $orderDetail->delivery_status;
                 $orderDetail->delivery_status = $status;
                 $orderDetail->save();
 
                 if ($status == 'cancelled') {
-                    product_restock($orderDetail);
+                    product_restock($orderDetail, $statusBefore);
                 }
 
                 if (addon_is_activated('affiliate_system')) {
