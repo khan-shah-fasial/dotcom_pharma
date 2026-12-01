@@ -402,3 +402,14 @@ Verified with `tests/Feature/MasterSyncRound7Test.php` (5 tests). All 5 fail on 
 **Lower-priority code gaps:** F16 (10 old stocks with no `id_variant` keep old text on rename), F18 (storefront carrier charge should use the Dimension master weight; dormant while shipping is flat rate), F17 (most variants have no weight).
 
 **⏳ UI boxes (47):** need a click-through in the admin and storefront by someone signed in. The round 6 HTTP run shows those pages open without errors, but it can't confirm dropdown contents or JavaScript.
+
+### Fix round 7 (2026-12-01), branch `sabir/cart-3-decimals`: storefront vs Add Order
+Placed the same order through both pipelines over their real routes: SULPHADOT 100ml, lot #120, 5% GST, quantity 6. Customers: B2C in Maharashtra, PTR in Maharashtra, B2C in Gujarat. Add Order was posted as a Sales Invoice. Rolled back.
+
+| # | Area | Result | Note |
+|---|---|---|---|
+| F54 | Storefront vs Add Order | ❌ → 🔧 | Customer, price tier, MRP, discount, lot, stock taken, shipping and payment all matched. Money did not: the storefront was a few paise higher (B2C ₹794.640 vs ₹794.594; PTR tax ₹28.68 vs ₹28.665). The `carts` table stored price and tax at 2 decimals, so the website order used a rounded unit price (₹126.13 instead of ₹126.126) and a rounded per-unit tax multiplied by qty. Add Order works them out at 3 and 6 decimals. **Fix:** `sqlupdates/cart_three_decimals.sql` widens `carts` price columns to 3 decimals and `tax` to 6, and the "added to cart" pop-up now totals the same way as the order. With the SQL applied, both give the same figures to the paisa at qty 6 and qty 97 (₹12,845.933). |
+| F55 | Order fields | ⚠️ minor | Only Add Order records `document_type`, `fod_mode`, transport surface mode and delivery terms; storefront orders leave them blank. `free_shipping` is 0 on the storefront and 1 on Add Order, though both charge ₹0. |
+| — | Stock | ✅ | Sales Invoice takes stock exactly like the storefront. Order Entry and Performa Invoice don't take stock, by design (`DocumentType::stockEffect`). |
+
+Verified with `tests/Feature/CheckoutAddOrderParityTest.php`. It skips until the SQL is applied, and passes on a copy of the local DB with the SQL applied. Full suite on both: 146 tests; only the same 5 failures that also fail without these changes.

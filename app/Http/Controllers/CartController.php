@@ -197,20 +197,13 @@ class CartController extends Controller
 
     protected function calculateDisplayLineTotal($product, float $unitSalePrice, int $quantity): float
     {
+        // Same rule as the order (OrderPlacementService): 3-decimal unit rate,
+        // 6-decimal unit tax, line tax rounded to 3 after multiplying by qty.
         $safeQty = max(1, (int) $quantity);
-        $displayUnitPrice = round($unitSalePrice, 2);
-        $displayUnitTax = 0.0;
+        $unitPrice = round($unitSalePrice, 3);
+        $unitTax = round(CartUtility::tax_calculation($product, $unitPrice), 6);
 
-        foreach ($product->taxes as $product_tax) {
-            if ($product_tax->tax_type == 'percent') {
-                $displayUnitTax += ($displayUnitPrice * $product_tax->tax) / 100;
-            } elseif ($product_tax->tax_type == 'amount') {
-                $displayUnitTax += (float) $product_tax->tax;
-            }
-        }
-
-        $displayUnitPriceWithTax = round($displayUnitPrice + $displayUnitTax, 2);
-        return round($displayUnitPriceWithTax * $safeQty, 2);
+        return round($unitPrice * $safeQty + round($unitTax * $safeQty, 3), 3);
     }
 
     public function index(Request $request)
