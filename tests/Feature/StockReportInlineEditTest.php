@@ -107,7 +107,9 @@ class StockReportInlineEditTest extends TestCase
             ->get(route('stock_report.index'));
 
         $response->assertOk();
-        $response->assertSeeInOrder([
+        // Headings go through translate() on the page (the translations table turns
+        // 'SR.No' into 'Sr.No'), so compare against the translated labels.
+        $response->assertSeeInOrder(array_map(fn ($label) => e(translate($label)), [
             'SR.No',
             'Category',
             'Product/Brand Name',
@@ -131,7 +133,7 @@ class StockReportInlineEditTest extends TestCase
             'Buffer Box / Shrink Pack',
             'Buffer Box / Shrink Pack Per Case',
             'Per Case',
-        ], false);
+        ]), false);
 
         foreach ([
             'sku',

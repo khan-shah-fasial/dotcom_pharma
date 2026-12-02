@@ -3359,10 +3359,12 @@ if (!function_exists('get_brand_related_category_name')) {
 if (!function_exists('getBaseURL')) {
     function getBaseURL()
     {
-        $root = '//' . $_SERVER['HTTP_HOST'];
+        // Console, queue and test requests have no HTTP_HOST; fall back to the request's host.
+        $root = '//' . ($_SERVER['HTTP_HOST'] ?? request()->getHttpHost());
 
         if(env('ENVIRONMENT') == "Production"){
-            $root .= str_replace(basename($_SERVER['SCRIPT_NAME']), '', $_SERVER['SCRIPT_NAME']);
+            $scriptName = $_SERVER['SCRIPT_NAME'] ?? '';
+            $root .= str_replace(basename($scriptName), '', $scriptName);
         }
         
         return $root;
@@ -3419,12 +3421,15 @@ if (!function_exists('isUnique')) {
 if (!function_exists('get_setting')) {
     function get_setting($key, $default = null, $lang = false)
     {
-        static $settings = null;
-        if ($settings === null) {
-            $settings = Cache::remember('business_settings', 86400, function () {
+        // Kept on the app instance, not in a PHP static: a static outlives the app, so a
+        // test (or a long-running worker) would keep reading the settings it first loaded.
+        $app = app();
+        if (!$app->bound('business_settings.loaded')) {
+            $app->instance('business_settings.loaded', Cache::remember('business_settings', 86400, function () {
                 return BusinessSetting::all();
-            });
+            }));
         }
+        $settings = $app->make('business_settings.loaded');
 
         if ($lang == false) {
             $setting = $settings->where('type', $key)->first();
@@ -4297,7 +4302,7 @@ if (!function_exists('get_system_currency')) {
             ? 'system_currency_code_' . $currencyCode
             : 'system_currency_default';
 
-        return Cache::remember($cacheKey, now()->addHours(6), function () use ($currencyCode) {
+        $currency = Cache::remember($cacheKey, now()->addHours(6), function () use ($currencyCode) {
             $currency_query = Currency::query();
             if ($currencyCode) {
                 $currency_query->where('code', $currencyCode);
@@ -4307,6 +4312,20 @@ if (!function_exists('get_system_currency')) {
 
             return $currency_query->first();
         });
+
+        // Never hand back null: every storefront page reads ->symbol from this, so a stale
+        // session code or a missing default would turn each page (even the 404) into a 500.
+        if (!$currency) {
+            $currency = Currency::find(get_setting('system_default_currency'))
+                ?? Currency::where('code', 'INR')->first()
+                ?? Currency::first();
+        }
+        if (!$currency) {
+            $currency = new Currency;
+            $currency->forceFill(['name' => 'Indian Rupee', 'symbol' => '₹', 'code' => 'INR', 'exchange_rate' => 1]);
+        }
+
+        return $currency;
     }
 }
 

@@ -430,3 +430,9 @@ Every screen opened at a 375px phone width (Playwright, signed in where needed) 
 Still dead (no menu link, vendor addons not installed): `/admin/orders` (no index), Financial Archives, Email Templates, Club Points, Manual/Offline payment pages, `/earning-points`. Some public GET routes run data jobs when opened (`/set-category`, `/insert_product_variant_forcefully`, `/convert_*`, `/send-cart-reminder-emails`, `/create-storage-link`, `/clear-session`, `/test-otp`); they should be removed or put behind admin auth before go-live.
 
 Verified: full suite 147 tests, only the same 5 failures as before.
+
+### Test suite clean-up (2026-12-02), branch `sabir/test-suite-fixes`
+The 5 tests that had failed since round 1 now pass: full suite 147 tests, 0 failures (1 skipped: no size chart uses a measurement point in the local data).
+- `ExampleTest`: `getBaseURL()` read `$_SERVER['HTTP_HOST']`, which tests, console and queue runs don't have. Falls back to the request host.
+- `StockReportInlineEditTest` (customer gets 404): the 404 page crashed on `get_system_currency()->symbol`. Cause: `get_setting()` kept settings in a PHP `static`, so a fake settings list planted by `OrderFormHelpersTest` leaked into every later test. Settings now live on the app instance, and `get_system_currency()` never returns null (default, then INR, then any currency).
+- `StockReportInlineEditTest` (column order) and `TaxBatchMasterListingTest` ×2: tests were out of date. Headings go through `translate()` ("SR.No" shows as "Sr.No"), and the tab is now "Batch Adjustment".

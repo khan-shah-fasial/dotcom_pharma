@@ -66,7 +66,7 @@ class TaxBatchMasterListingTest extends TestCase
         $response->assertSee('Batch / Lot Master', false);
         $response->assertSee('Add New Batch / Lot', false);
         $response->assertSee('Listing Page', false);
-        $response->assertSee('Next Tab Batch Adjustment', false);
+        $response->assertSee('Batch Adjustment', false);
         $response->assertSee('sort_by=sku', false);
         $response->assertSee('Filter Batch / Lot Master', false);
         $response->assertSee('Non-batch', false);
@@ -86,7 +86,7 @@ class TaxBatchMasterListingTest extends TestCase
             ->assertSee('Search By SKU - Product Name / Brand Name With Full Variant', false)
             ->assertSee('Add New Batch / Lot', false)
             ->assertSee('Listing Page', false)
-            ->assertSee('Next Tab Batch Adjustment', false)
+            ->assertSee('Batch Adjustment', false)
             ->assertSee('Current live lots (read only)', false)
             ->assertSee('Live product lots and stock qty are not changed', false);
 
