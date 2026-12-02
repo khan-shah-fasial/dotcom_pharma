@@ -41,7 +41,7 @@
                                 <th data-breakpoints="lg">#</th>
                                 <th>{{translate('Name')}}</th>
                                 <th>{{translate('State')}}</th>
-                                <th>{{translate('Area Wise Shipping Cost')}}</th>
+                                <th data-breakpoints="md">{{translate('Area Wise Shipping Cost')}}</th>
                                 <th>{{translate('Show/Hide')}}</th>
                                 <th data-breakpoints="lg" class="text-right">{{translate('Options')}}</th>
                             </tr>

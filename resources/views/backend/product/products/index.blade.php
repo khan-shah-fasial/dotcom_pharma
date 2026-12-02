@@ -218,15 +218,15 @@
                                     </div>
                                 </th>
                             @endif
-                            <th>{{ translate('Sr No.') }}</th>
+                            <th data-breakpoints="md">{{ translate('Sr No.') }}</th>
                             @include('backend.inc.sortable_th', ['column' => 'sku', 'label' => translate('SKU'), 'routeName' => $productRoute, 'routeParams' => $productRouteParams, 'sortBy' => $sortBy, 'sortDir' => $sortDir])
                             @include('backend.inc.sortable_th', ['column' => 'name', 'labelHtml' => e(translate('Product / Brand Name')).'<br>'.e(translate('Drug Name')).'<br>'.e(translate('Drug Role')), 'routeName' => $productRoute, 'routeParams' => $productRouteParams, 'sortBy' => $sortBy, 'sortDir' => $sortDir])
-                            @include('backend.inc.sortable_th', ['column' => 'product_type', 'labelHtml' => e(translate('Product Type')).'<br>'.e(translate('Schedule')), 'routeName' => $productRoute, 'routeParams' => $productRouteParams, 'sortBy' => $sortBy, 'sortDir' => $sortDir])
+                            @include('backend.inc.sortable_th', ['column' => 'product_type', 'labelHtml' => e(translate('Product Type')).'<br>'.e(translate('Schedule')), 'routeName' => $productRoute, 'routeParams' => $productRouteParams, 'sortBy' => $sortBy, 'sortDir' => $sortDir, 'breakpoints' => 'md'])
                             @include('backend.inc.sortable_th', ['column' => 'stock', 'label' => translate('Total Stock'), 'routeName' => $productRoute, 'routeParams' => $productRouteParams, 'sortBy' => $sortBy, 'sortDir' => $sortDir, 'breakpoints' => 'md'])
-                            @include('backend.inc.sortable_th', ['column' => 'role_price', 'label' => translate('Role Prices'), 'routeName' => $productRoute, 'routeParams' => $productRouteParams, 'sortBy' => $sortBy, 'sortDir' => $sortDir])
-                            <th>{{ translate('Discounts') }}<br>{{ translate('Scheme') }}<br>{{ translate('Coupon') }}<br>{{ translate('Pointwise') }}</th>
-                            <th>{{ translate('Product wise') }}<br>{{ translate('Batchwise') }}<br>{{ translate('Amount wise') }}</th>
-                            <th>
+                            @include('backend.inc.sortable_th', ['column' => 'role_price', 'label' => translate('Role Prices'), 'routeName' => $productRoute, 'routeParams' => $productRouteParams, 'sortBy' => $sortBy, 'sortDir' => $sortDir, 'breakpoints' => 'md'])
+                            <th data-breakpoints="md">{{ translate('Discounts') }}<br>{{ translate('Scheme') }}<br>{{ translate('Coupon') }}<br>{{ translate('Pointwise') }}</th>
+                            <th data-breakpoints="md">{{ translate('Product wise') }}<br>{{ translate('Batchwise') }}<br>{{ translate('Amount wise') }}</th>
+                            <th data-breakpoints="md">
                                 <a href="{{ $listingSortUrl('category') }}" class="text-reset d-inline-flex align-items-end">
                                     <span>{{ translate('Category') }}</span>
                                     <i class="las {{ $listingSortIcon('category') }} ml-1"></i>
@@ -237,8 +237,8 @@
                                     <i class="las {{ $listingSortIcon('group') }} ml-1"></i>
                                 </a>
                             </th>
-                            <th>{{ translate('Company') }}<br>{{ translate('Marketed By') }}<br>{{ translate('Manufactured By') }}<br>{{ translate('Imported By') }}</th>
-                            @include('backend.inc.sortable_th', ['column' => 'hsn', 'labelHtml' => e(translate('HSN Code')).'<br>'.e(translate('HS Code')).'<br>'.e(translate('Origin')).'<br>'.e(translate('Shipping Days')), 'routeName' => $productRoute, 'routeParams' => $productRouteParams, 'sortBy' => $sortBy, 'sortDir' => $sortDir])
+                            <th data-breakpoints="md">{{ translate('Company') }}<br>{{ translate('Marketed By') }}<br>{{ translate('Manufactured By') }}<br>{{ translate('Imported By') }}</th>
+                            @include('backend.inc.sortable_th', ['column' => 'hsn', 'labelHtml' => e(translate('HSN Code')).'<br>'.e(translate('HS Code')).'<br>'.e(translate('Origin')).'<br>'.e(translate('Shipping Days')), 'routeName' => $productRoute, 'routeParams' => $productRouteParams, 'sortBy' => $sortBy, 'sortDir' => $sortDir, 'breakpoints' => 'md'])
                             <th data-breakpoints="lg">{{ translate('COD') }}<br>{{ translate('Free Shipping') }}<br>{{ translate('Warranty') }}<br>{{ translate('Refundable') }}</th>
                             <th data-breakpoints="lg">
                                 <a href="{{ $listingSortUrl('todays_deal') }}" class="text-reset d-inline-flex align-items-end">

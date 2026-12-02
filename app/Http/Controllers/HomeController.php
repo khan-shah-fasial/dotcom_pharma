@@ -1313,7 +1313,10 @@ class HomeController extends Controller
             ];
         }
 
-        $displayUnitPrice = round((float) $price, 2);
+        // Same rule as the cart and the order (OrderPlacementService): 3-decimal unit rate,
+        // 6-decimal unit tax, line tax rounded to 3 after multiplying by qty. The product
+        // page then shows the same total the cart and checkout charge.
+        $displayUnitPrice = round((float) $price, 3);
         $displayUnitTax = 0.0;
         $configuredTaxPercent = 0.0;
         $hasFixedTaxComponent = false;
@@ -1328,10 +1331,11 @@ class HomeController extends Controller
             }
         }
 
-        $displayUnitPriceWithTax = round((float) ($displayUnitPrice + $displayUnitTax), 2);
-        $displaySubtotal = round($displayUnitPrice * $appliedQty, 2);
-        $displaySubtotalWithTax = round($displayUnitPriceWithTax * $appliedQty, 2);
-        $displayTaxTotal = round($displaySubtotalWithTax - $displaySubtotal, 2);
+        $displayUnitTax = round($displayUnitTax, 6);
+        $displayUnitPriceWithTax = round((float) ($displayUnitPrice + $displayUnitTax), 3);
+        $displaySubtotal = round($displayUnitPrice * $appliedQty, 3);
+        $displayTaxTotal = round($displayUnitTax * $appliedQty, 3);
+        $displaySubtotalWithTax = round($displaySubtotal + $displayTaxTotal, 3);
 
         return array(
             'price' => single_price($displaySubtotalWithTax),

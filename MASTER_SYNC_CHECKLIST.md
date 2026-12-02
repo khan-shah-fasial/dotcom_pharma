@@ -413,3 +413,20 @@ Placed the same order through both pipelines over their real routes: SULPHADOT 1
 | — | Stock | ✅ | Sales Invoice takes stock exactly like the storefront. Order Entry and Performa Invoice don't take stock, by design (`DocumentType::stockEffect`). |
 
 Verified with `tests/Feature/CheckoutAddOrderParityTest.php`. It skips until the SQL is applied, and passes on a copy of the local DB with the SQL applied. Full suite on both: 146 tests; only the same 5 failures that also fail without these changes.
+
+### Mobile round (2026-12-02), branch `sabir/mobile-responsive`
+Every screen opened at a 375px phone width (Playwright, signed in where needed) and checked for anything wider than the screen: 30 guest storefront pages, 52 signed-in customer pages, 211 admin pages (list, add, edit and show pages reachable from the menus). The Google Translate widget, which sits off-screen on purpose, is ignored.
+
+| # | Area | Result | Note |
+|---|---|---|---|
+| M1 | Storefront and customer account | ✅ / 🔧 | All fit except Coupons: the coupon card's notch circles stuck out 9px. Clipped at the card edge. |
+| M2 | Admin lists | 🔧 | Products › All, Cities and Product Enquiry tables were wider than the phone. Secondary columns now fold into the row's + expander below `md`. HSN Master pagination now wraps (`public/assets/css/admin-mobile.css`). |
+| M3 | Batch / Lot Master › Add | 🔧 | The 7-column header grid stacks into labelled fields on phones. |
+| M4 | Customer order details, Admin order view, Product Enquiry | 🔧 | 500 errors: orders with no shipping address (test orders `UITEST-100x`) and an enquiry for a deleted product. Now null-safe. |
+| M5 | Checkout delivery step | 🔧 | When a courier can't quote (no account set up, API down), the step now says so straight away instead of failing at Complete Order. Local env has no courier credentials (`SHIPWAY_*`, `BLUEDART_*`, `DHL_*`, `DELHIVERY_API_TOKEN` empty), so locally use Local or Transport delivery. |
+| M6 | Product page total | ❌ → 🔧 | Showed ₹794.640 for 6 × SULPHADOT while the cart and order charge ₹794.594. Same 3/6-decimal rule as the cart now. |
+| M7 | Add to cart before the page picks a lot | ❌ → 🔧 | A quick tap sent no `batch_id`, the cart line had no lot, and at checkout it took product stock without taking it from any lot (stock 2207 drifted to 894 vs lot 900). The server now picks the cheapest in-stock lot, like the page. `tests/Feature/AddToCartPicksLotTest.php` fails on the old code. |
+
+Still dead (no menu link, vendor addons not installed): `/admin/orders` (no index), Financial Archives, Email Templates, Club Points, Manual/Offline payment pages, `/earning-points`. Some public GET routes run data jobs when opened (`/set-category`, `/insert_product_variant_forcefully`, `/convert_*`, `/send-cart-reminder-emails`, `/create-storage-link`, `/clear-session`, `/test-otp`); they should be removed or put behind admin auth before go-live.
+
+Verified: full suite 147 tests, only the same 5 failures as before.

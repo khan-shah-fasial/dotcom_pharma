@@ -49,10 +49,10 @@
             <table class="table aiz-table mb-0 " cellspacing="0" width="100%">
                 <thead>
                     <tr>
-                        <th>#</th>
+                        <th data-breakpoints="md">#</th>
                         <th>{{ translate('Product Name') }}</th>
                         <th>{{ translate('Name') }}</th>
-                        <th >{{ translate('Email') }}</th>
+                        <th data-breakpoints="md">{{ translate('Email') }}</th>
                         <th data-breakpoints="lg">{{ translate('Phone') }}</th>
                         <th data-breakpoints="lg">{{ translate('Message') }}</th>
                         {{-- <th data-breakpoints="lg">{{ translate('Pincode') }}</th> --}}
@@ -67,7 +67,7 @@
                     @foreach ($contacts as $key => $contact)
                         <tr>
                             <td>{{ translate($key + 1) }}</td>
-                            <td>{{ $contact->product->name }}</td>
+                            <td>{{ optional($contact->product)->name ?? translate('Deleted product') }}</td>
                             <td>{{ $contact->name }}</td>
                             <td>{{ $contact->email }}</td>
                             <td>{{ $contact->phone }}</td>

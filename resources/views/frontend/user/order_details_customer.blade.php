@@ -26,7 +26,7 @@
                         </tr>
                         <tr>
                             <td class="w-50 fw-600">{{ translate('Customer') }}:</td>
-                            <td>{{ json_decode($order->shipping_address)->name }}</td>
+                            <td>{{ optional(json_decode($order->shipping_address))->name }}</td>
                         </tr>
                         <tr>
                             <td class="w-50 fw-600">{{ translate('Email') }}:</td>
@@ -36,11 +36,11 @@
                         </tr>
                         <tr>
                             <td class="w-50 fw-600">{{ translate('Shipping address') }}:</td>
-                            <td>{{ json_decode($order->shipping_address)->address }},
-                                {{ json_decode($order->shipping_address)->city }},
-                                @if(isset(json_decode($order->shipping_address)->state)) {{ json_decode($order->shipping_address)->state }} - @endif
-                                {{ json_decode($order->shipping_address)->postal_code }},
-                                {{ json_decode($order->shipping_address)->country }}
+                            <td>{{ optional(json_decode($order->shipping_address))->address }},
+                                {{ optional(json_decode($order->shipping_address))->city }},
+                                @if(!empty(optional(json_decode($order->shipping_address))->state)) {{ optional(json_decode($order->shipping_address))->state }} - @endif
+                                {{ optional(json_decode($order->shipping_address))->postal_code }},
+                                {{ optional(json_decode($order->shipping_address))->country }}
                             </td>
                         </tr>
                     </table>

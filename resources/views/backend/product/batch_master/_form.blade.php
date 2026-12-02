@@ -155,14 +155,14 @@
                 </thead>
                 <tbody>
                     <tr>
-                        <td class="bm-sku-cell">
+                        <td class="bm-sku-cell" data-label="{{ translate('Search By SKU - Product Name / Brand Name With Full Variant') }}">
                             <input type="text" class="form-control form-control-sm" id="sku_search" value="{{ old('sku_search', $skuLabel) }}" placeholder="{{ translate('Search SKU, product, brand, or variant') }}" autocomplete="off" {{ $isEdit ? 'readonly' : '' }}>
                             <div class="list-group" id="sku_results"></div>
                             <small class="text-muted d-block mt-1" id="drug_name_label">{{ old('drug_name', optional($b)->drug_name) }}</small>
                         </td>
-                        <td><input type="text" class="form-control form-control-sm" id="sku_display" value="{{ optional($stock)->sku }}" readonly></td>
-                        <td><textarea class="form-control form-control-sm" id="variant_display" rows="2" readonly>{{ $variantLabel }}</textarea></td>
-                        <td class="bm-party" data-role="marketed">
+                        <td data-label="{{ translate('SKU') }}"><input type="text" class="form-control form-control-sm" id="sku_display" value="{{ optional($stock)->sku }}" readonly></td>
+                        <td data-label="{{ translate('Full Detailed Variant') }}"><textarea class="form-control form-control-sm" id="variant_display" rows="2" readonly>{{ $variantLabel }}</textarea></td>
+                        <td class="bm-party" data-role="marketed" data-label="{{ translate('Marketed By') }}">
                             <input type="hidden" name="marketed_by_locked" class="bm-party-locked" value="{{ $marketedLocked ? '1' : '0' }}">
                             <input type="hidden" name="marketed_by_name" id="marketed_by_name" value="{{ $marketedText }}">
                             <input type="text" class="form-control form-control-sm bm-party-text" id="marketed_by_text" value="{{ $marketedText }}" readonly @unless($showPartyChoice && $marketedLocked) hidden @endunless>
@@ -170,19 +170,19 @@
                                 {!! $companyOptions(old('marketed_by_id', optional($b)->marketed_by_id)) !!}
                             </select>
                         </td>
-                        <td class="bm-party" data-role="import">
+                        <td class="bm-party" data-role="import" data-label="{{ translate('Import By') }}">
                             <input type="hidden" name="import_by_locked" class="bm-party-locked" value="0">
                             <select class="form-control form-control-sm aiz-selectpicker bm-party-select" name="import_by_ids[]" id="import_by_ids" multiple data-live-search="true" data-container="body" data-size="8" data-selected-text-format="values" title="{{ translate('Select') }}">
                                 {!! $companyOptions($selectedImport->all(), false) !!}
                             </select>
                         </td>
-                        <td class="bm-party" data-role="manufactured">
+                        <td class="bm-party" data-role="manufactured" data-label="{{ translate('Mfg. By') }}">
                             <input type="hidden" name="manufactured_by_locked" class="bm-party-locked" value="0">
                             <select class="form-control form-control-sm aiz-selectpicker bm-party-select" name="manufactured_by_ids[]" id="manufactured_by_ids" multiple data-live-search="true" data-container="body" data-size="8" data-selected-text-format="values" title="{{ translate('Select') }}">
                                 {!! $companyOptions($selectedMfg->all(), false) !!}
                             </select>
                         </td>
-                        <td>
+                        <td data-label="{{ translate('Non-batch') }}">
                             <label class="mb-1 d-block">
                                 <input type="hidden" name="is_non_batch" value="0">
                                 <input type="checkbox" name="is_non_batch" id="is_non_batch" value="1" {{ $isNonBatch ? 'checked' : '' }}>
@@ -360,6 +360,13 @@
     .bm-party .bootstrap-select .dropdown-toggle { font-size: 12px; }
     .bm-party .bootstrap-select .filter-option-inner-inner { overflow: hidden; text-overflow: ellipsis; }
     .table-responsive.bm-header-wrap { overflow: visible; }
+    /* Phones: stack the one-row header grid into labelled fields instead of a 7-column table. */
+    @media (max-width: 767.98px) {
+        .bm-header-grid thead { display: none; }
+        .bm-header-grid, .bm-header-grid tbody, .bm-header-grid tr, .bm-header-grid td { display: block; width: 100% !important; }
+        .bm-header-grid td { border-width: 0 0 1px 0; padding: .6rem .5rem; }
+        .bm-header-grid td::before { content: attr(data-label); display: block; font-weight: 600; font-size: 12px; margin-bottom: 4px; }
+    }
     .bm-sku-cell { position: relative; }
     #sku_results { position: absolute; z-index: 30; left: 0; right: 0; max-height: 260px; overflow: auto; background: #fff; border: 1px solid #e3e6ea; box-shadow: 0 4px 16px rgba(0,0,0,.08); }
     #sku_results .list-group-item { white-space: normal; line-height: 1.35; }

@@ -326,9 +326,24 @@ class CartController extends Controller
                         );
                     }
                 } else {
-                    // No batch selected, use total from all batches or stock
                     $batches = valid_batches_for_stock($product_stock, true);
-                    $availableQty = $product_stock->batches->isNotEmpty() ? $batches->sum('qty') : ($product_stock->qty ?? 0);
+                    if ($batches->isNotEmpty()) {
+                        // No lot sent (e.g. Add to cart tapped before the page picked one): pick the
+                        // lot the product page would show, the cheapest in stock. A line without a
+                        // lot would take product stock without taking it from any lot.
+                        $lowestPrice = null;
+                        foreach ($batches as $candidateBatch) {
+                            $candidatePrice = resolvePrice($product, $product_stock, $candidateBatch, $quantity)['sale_price'];
+                            if ($lowestPrice === null || $candidatePrice < $lowestPrice) {
+                                $lowestPrice = $candidatePrice;
+                                $selectedBatch = $candidateBatch;
+                            }
+                        }
+                        $batchId = $selectedBatch->id;
+                        $availableQty = $selectedBatch->qty ?? 0;
+                    } else {
+                        $availableQty = $product_stock->batches->isNotEmpty() ? 0 : ($product_stock->qty ?? 0);
+                    }
                 }
             } catch (\Exception $e) {
                 // If there's an error loading batches, fallback to stock quantity

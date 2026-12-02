@@ -1022,11 +1022,23 @@
                     if (resp && resp.success && Array.isArray(resp.data) && resp.data.length) {
                         renderServices(resp.data);
                     } else {
-                        servicesWrap.style.display = 'none';
+                        showNoCourierServices();
                     }
                 }).fail(function() {
-                    servicesWrap.style.display = 'none';
+                    showNoCourierServices();
                 });
+            }
+
+            // Say so straight away when a courier can't quote, instead of hiding the
+            // box and only failing at Complete Order.
+            function showNoCourierServices() {
+                var servicesWrap = getServicesWrap();
+                var servicesList = getServicesList();
+                if (!servicesWrap || !servicesList) return;
+                servicesWrap.style.display = 'block';
+                servicesList.innerHTML = '<p class="text-danger fs-13 mb-0">' +
+                    "{{ translate('This courier has no service for this address right now. Please choose another provider, or Transport or Local delivery.') }}" +
+                    '</p>';
             }
 
             function toggleShippingBlocks(selected) {

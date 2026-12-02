@@ -34,7 +34,7 @@
     }
 @endphp
 
-<div style="min-height: 232px; border-radius: 24px; background: {{ $bg }};" class="d-flex align-items-center position-relative">
+<div style="min-height: 232px; border-radius: 24px; background: {{ $bg }};" class="d-flex align-items-center position-relative overflow-hidden">
 
     <!-- Shop Name & discount -->
     <div class="position-absolute" style="top:2rem; left:2rem;">
