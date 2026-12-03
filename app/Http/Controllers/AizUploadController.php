@@ -226,8 +226,12 @@ class AizUploadController extends Controller
             $upload = new Upload;
             // $upload->disk = config('filesystems.default');
             $extension = strtolower($request->file('aiz_file')->getClientOriginalExtension());
-            $targetDir = trim((string) $request->input('upload_dir', 'uploads/all/' . date('Y/m')), '/');
-            if ($targetDir === '') {
+            $targetDir = trim(str_replace('\\', '/', (string) $request->input('upload_dir', 'uploads/all/' . date('Y/m'))), '/');
+            // Only folders under uploads/, never "..": the folder name comes from the request.
+            if (
+                $targetDir === ''
+                || !preg_match('#^uploads(/[A-Za-z0-9_\-]+)*$#', $targetDir)
+            ) {
                 $targetDir = 'uploads/all/' . date('Y/m');
             }
 

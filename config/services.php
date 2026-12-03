@@ -75,7 +75,8 @@ return [
     ],
 
     'exchangeratesapi' => [
-        'key' => env('EXCHANGERATES_API_KEY2'),
+        // .env files have used all three names; the first one set wins.
+        'key' => env('EXCHANGERATESAPI_KEY', env('EXCHANGERATE_API_KEY2', env('EXCHANGERATES_API_KEY2'))),
         'base' => env('EXCHANGERATESAPI_BASE_URL', 'https://api.exchangeratesapi.io/v1'),
     ],
 
@@ -85,6 +86,9 @@ return [
 
     'surepass' => [
         'token' => env('SUREPASS_API_TOKEN'),
+        // GSTIN, IEC, Aadhaar OTP and passport checks. Sandbox: https://sandbox.surepass.io
+        // (a sandbox token only works against the sandbox host).
+        'base_url' => env('SUREPASS_BASE_URL', 'https://kyc-api.surepass.io'),
         'digilocker' => [
             'initiate_url' => env('SUREPASS_DIGILOCKER_INITIALIZE_URL', env('SUREPASS_DIGILOCKER_INITIATE_URL')),
             'download_aadhaar_url' => env('SUREPASS_DIGILOCKER_DOWNLOAD_AADHAAR_URL'),

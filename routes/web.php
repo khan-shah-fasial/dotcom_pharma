@@ -15,7 +15,6 @@ use App\Http\Controllers\GiftController;
 use App\Http\Controllers\CustomerCreditController;
 use App\Http\Controllers\CustomerPackageController;
 use App\Http\Controllers\CustomerProductController;
-use App\Http\Controllers\DemoController;
 use App\Http\Controllers\FollowSellerController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\InvoiceController;
@@ -76,17 +75,9 @@ use App\Models\Order;
   |
  */
 
-Route::controller(DemoController::class)->group(function () {
-    Route::get('/demo/cron_1', 'cron_1');
-    Route::get('/demo/cron_2', 'cron_2');
-    Route::get('/convert_assets', 'convert_assets');
-    Route::get('/convert_category', 'convert_category');
-    Route::get('/convert_tax', 'convertTaxes');
-    Route::get('/set-category', 'setCategoryToProductCategory');
-    Route::get('/insert_product_variant_forcefully', 'insert_product_variant_forcefully');
-    Route::get('/update_seller_id_in_orders/{id_min}/{id_max}', 'update_seller_id_in_orders');
-    Route::get('/migrate_attribute_values', 'migrate_attribute_values');
-});
+// One-off data jobs from DemoController (convert_*, set-category, insert_product_variant_forcefully,
+// update_seller_id_in_orders, migrate_attribute_values, demo crons) are no longer routed: they changed
+// data for anyone who opened the URL. Run them from `php artisan tinker` if ever needed again.
 
 Route::get('/refresh-csrf', function () {
     return csrf_token();
@@ -141,24 +132,11 @@ Route::get('/utilities/ifsc-lookup', function (Request $request) {
 })->name('utilities.ifsc.lookup');
 
 
-Route::get('/test-otp', function () {
-    $sessionData = Session()->all();
-
-    // Print session data
-    dd($sessionData);
-});
-
-Route::get('/create-storage-link', function () {
-    $exitCode = Artisan::call('storage:link');
-    
-    if ($exitCode === 0) {
-        return 'Storage link created successfully.';
-    } else {
-        return 'Error creating storage link.';
-    }
-});
-
-Route::get('/send-cart-reminder-emails', [MarketingController::class, 'sendCartReminderEmails'])->name('send.cart.reminder.emails');
+// /test-otp (dumped the session) and /create-storage-link were removed: run `php artisan storage:link` on deploy.
+// Cron URLs need ?token=CRON_TOKEN (see VerifyCronToken).
+Route::get('/send-cart-reminder-emails', [MarketingController::class, 'sendCartReminderEmails'])
+    ->middleware('cron.token')
+    ->name('send.cart.reminder.emails');
 
 Route::get('/clear-session', function (Request $request) {
     $request->session()->flush();
@@ -178,15 +156,15 @@ Route::middleware(['auth'])->get('/utilities/sync-user-location-ids', function (
 })->name('utilities.sync-user-location-ids');
 
 Route::get('/cron/update-currencies', [CronjobController::class, 'updateCurrencyRates'])
+    ->middleware('cron.token')
     ->name('cron.update-currencies');
 
-    //http://127.0.0.1:8000/cron/clear-carts?token=KSFxNexGeno1v2z
-
 Route::get('/cron/clear-carts', [CronjobController::class, 'clearCarts'])
+    ->middleware('cron.token')
     ->name('cron.clear-carts');
 
 // AIZ Uploader
-Route::controller(AizUploadController::class)->group(function () {
+Route::controller(AizUploadController::class)->middleware('auth')->group(function () {
     Route::post('/aiz-uploader', 'show_uploader');
     Route::post('/aiz-uploader/upload', 'upload');
     Route::get('/aiz-uploader/get-uploaded-files', 'get_uploaded_files');
@@ -229,7 +207,6 @@ Route::controller(HomeController::class)->group(function () {
 
     Route::get('/business/registration', 'new_user_registrations')->name('user.new_registration');
 
-    Route::post('/import-data', 'import_data');
 
     //Home Page
     Route::get('/', 'index')->name('home');
@@ -660,9 +637,6 @@ Route::get('/customer-products/admin', [IyzicoController::class, 'initPayment'])
 
 //payhere below
 Route::controller(PayhereController::class)->group(function () {
-    Route::get('/payhere/checkout/testing', 'checkout_testing')->name('payhere.checkout.testing');
-    Route::get('/payhere/wallet/testing', 'wallet_testing')->name('payhere.checkout.testing');
-    Route::get('/payhere/customer_package/testing', 'customer_package_testing')->name('payhere.customer_package.testing');
 
     Route::any('/payhere/checkout/notify', 'checkout_notify')->name('payhere.checkout.notify');
     Route::any('/payhere/checkout/return', 'checkout_return')->name('payhere.checkout.return');

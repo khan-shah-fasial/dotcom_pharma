@@ -7,11 +7,11 @@
 
 <body style="background-color: #ffffff; color: #000000; font-family: Arial, sans-serif;">
   <img style="width:250px;margin-left:auto;margin-right:auto;display:block;padding-bottom: 20px;"
-    src="https://dotcompharma.webtesting.pw/public/assets/img/logo.png">
+    src="{{ static_asset('assets/img/logo.png') }}">
   <div style="width: 600px;margin-left:auto;margin-right:auto;display:block;background: #f5f5f5;padding: 20px 30px;">
     <p style="text-align:center;padding-bottom: 16px;">Dear {{ $user->name }},</p>
     <img style="width:55px; margin-left:auto; margin-right:auto; display:block;"
-      src="https://dotcompharma.webtesting.pw/public/assets/img/cart_reminder2.png">
+      src="{{ static_asset('assets/img/cart_reminder2.png') }}">
     <p style="font-size: 30px; text-align: center; padding-bottom: 0px; margin: 0px; color: #000000; font-weight: 600; padding-top: 16px;">Still in your cart</p>
     <p style="text-align: center; font-size: 16px; margin: 0; padding-top: 6px; padding-bottom: 22px;">You have items in your cart that are still waiting for you!</p>
     <h3 style="font-size: 24px; text-align: center; margin: 0;">Here are your items</h3>

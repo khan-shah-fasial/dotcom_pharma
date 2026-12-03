@@ -5539,8 +5539,9 @@ if(!function_exists('sendEmail')){
     // Data to be sent
     $data = array(
         "sender" => array(
-            "name" => "Dotcom Pharma",
-            "email" => "info@dotcompharma.com"
+            // Must be a sender verified in Brevo.
+            "name" => env("BREVO_SENDER_NAME", "Dotcom Pharma"),
+            "email" => env("BREVO_SENDER_EMAIL", "info@dotcompharma.com")
         ),
         "to" => array(
             array(
@@ -5710,10 +5711,9 @@ if (!function_exists('fetchGstinDetails')) {
     function fetchGstinDetails($gstin)
     {
 
-        $bearer_token = env('SUREPASS_API_TOKEN');
+        $bearer_token = config('services.surepass.token');
 
-        // $URL = "https://sandbox.surepass.io";
-        $URL ="https://kyc-api.surepass.io";
+        $URL = rtrim((string) config('services.surepass.base_url'), '/');
 
         $curl = curl_init();
 
@@ -5746,10 +5746,9 @@ if (!function_exists('fetchIECDetails')) {
     function fetchIECDetails($iec_no)
     {
 
-        $bearer_token = env('SUREPASS_API_TOKEN');
+        $bearer_token = config('services.surepass.token');
 
-        // $URL = "https://sandbox.surepass.io";
-        $URL ="https://kyc-api.surepass.io";
+        $URL = rtrim((string) config('services.surepass.base_url'), '/');
 
         $curl = curl_init();
 
@@ -5783,10 +5782,9 @@ if (!function_exists('requestOtpAadhar')) {
     function requestOtpAadhar($aadhar_no)
     {
 
-        $bearer_token = env('SUREPASS_API_TOKEN');
+        $bearer_token = config('services.surepass.token');
 
-        // $URL = "https://sandbox.surepass.io";
-        $URL ="https://kyc-api.surepass.io";
+        $URL = rtrim((string) config('services.surepass.base_url'), '/');
 
         $curl = curl_init();
 
@@ -5819,10 +5817,9 @@ if (!function_exists('validateOtpAadhar')) {
     function validateOtpAadhar($otp, $clientId)
     {
 
-        $bearer_token = env('SUREPASS_API_TOKEN');
+        $bearer_token = config('services.surepass.token');
 
-        // $URL = "https://sandbox.surepass.io";
-        $URL ="https://kyc-api.surepass.io";
+        $URL = rtrim((string) config('services.surepass.base_url'), '/');
 
         $curl = curl_init();
 
@@ -5856,10 +5853,9 @@ if (!function_exists('passport_details')) {
     function passport_details($file_no, $dob)
     {
 
-        $bearer_token = env('SUREPASS_API_TOKEN');
+        $bearer_token = config('services.surepass.token');
 
-        // $URL = "https://sandbox.surepass.io";
-        $URL ="https://kyc-api.surepass.io";
+        $URL = rtrim((string) config('services.surepass.base_url'), '/');
 
         $curl = curl_init();
 

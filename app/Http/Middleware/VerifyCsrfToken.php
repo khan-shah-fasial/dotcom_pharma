@@ -37,7 +37,6 @@ class VerifyCsrfToken extends Middleware
         '/rozer*',
         '/phonepe*',
         '/payumoney/*',
-        '/import-data',
         '/get-states',
         '/get-cities',
     ];

@@ -52,3 +52,12 @@ public/all
 
 # Stray exports must never be web-reachable or committed
 /public/temp
+
+# Never commit: database dumps, probes, logs, generated reports
+/shop.sql
+*.sql.gz
+/tmp_schema_probe.php
+/error_log
+/.phpunit.result.cache
+/software-testing-report*.html
+/.env.live-backup
