@@ -43,12 +43,14 @@ class GoLiveSecurityTest extends TestCase
             '/convert_assets', '/convert_category', '/convert_tax', '/migrate_attribute_values',
             '/update_seller_id_in_orders/1/2', '/demo/cron_1', '/payhere/checkout/testing',
         ] as $uri) {
-            $route = app('router')->getRoutes()->match(\Illuminate\Http\Request::create($uri));
-            $this->assertNotSame(
-                ltrim($uri, '/'),
-                $route->uri(),
-                "$uri is still routed"
-            );
+            try {
+                $matched = app('router')->getRoutes()->match(\Illuminate\Http\Request::create($uri))->uri();
+            } catch (\Symfony\Component\HttpKernel\Exception\NotFoundHttpException $e) {
+                $matched = null; // no route at all: good
+            }
+            // The storefront's catch-all /{slug} page route may match; the job route must not.
+            $this->assertNotSame(ltrim($uri, '/'), $matched, "$uri is still routed");
+            $this->assertNotSame(1, preg_match('#^(update_seller_id_in_orders|demo|payhere)/#', (string) $matched), "$uri is still routed");
         }
     }
 
