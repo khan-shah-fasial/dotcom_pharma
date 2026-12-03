@@ -124,6 +124,7 @@ class ConversationController extends Controller
     public function show($id)
     {
         $conversation = Conversation::findOrFail(decrypt($id));
+        abort_unless(in_array((int) Auth::id(), [(int) $conversation->sender_id, (int) $conversation->receiver_id], true), 404); // participants only
         if ($conversation->sender_id == Auth::user()->id) {
             $conversation->sender_viewed = 1;
         } elseif ($conversation->receiver_id == Auth::user()->id) {
@@ -143,6 +144,7 @@ class ConversationController extends Controller
     public function refresh(Request $request)
     {
         $conversation = Conversation::findOrFail(decrypt($request->id));
+        abort_unless(in_array((int) Auth::id(), [(int) $conversation->sender_id, (int) $conversation->receiver_id], true), 404); // participants only
         if ($conversation->sender_id == Auth::user()->id) {
             $conversation->sender_viewed = 1;
             $conversation->save();

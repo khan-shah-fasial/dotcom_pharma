@@ -73,3 +73,38 @@ F19 Batch Master vs sold lots · F23 Discount Master not applied anywhere · F20
 7. Admin › Payment Methods: PayU sandbox **off**; only the gateways in use active.
 8. Run the SQL files from §5, with a database backup first.
 9. Smoke test: register (DigiLocker/GSTIN), OTP login, add to cart, PayU payment, invoice PDF, courier quote.
+
+---
+
+# Round 2 (2026-12-03, branch `sabir/go-live-round2`)
+
+## 7. Fixed in round 2
+
+| # | Problem | Status |
+|---|---|---|
+| R1 | **Vendor backdoors.** `/translation-check/{x}` (and Stripe/Iyzico/nGenius helpers) signed the visitor in as the first admin when `activation.activeitzone.com` answered "bad". `/compare/details/{x}` dropped add-on tables for anyone. The Voguepay callback dumped the DB and **dropped every table** on a "bad" answer (URL hidden in base64). The exception handler routed `/customer-products/admin` errors into one of these. | ✅ All removed |
+| R2 | **OTP was always `123456`** and never sent: OTP login, registration (phone + email), phone change. Anyone knowing a phone number could sign in as that customer. | ✅ Random codes sent by SMS (admin OTP configuration, DLT template `phone_number_verification`) / email. Staging: `OTP_TEST_CODE`, ignored in production. Staff can't use OTP login |
+| R3 | `/email-change/callback?new_email_verificiation_code=&email=x` matched every user with no code (924 locally; the first is staff), changed their email and signed in as them. | ✅ Empty/short codes refused |
+| R4 | Password reset (email and phone): no code / empty code matched users with a NULL code; codes never expired and were never cleared; registration set `123456`. | ✅ `PasswordResetCode`: 6 digits, 30 min, one use, 5 tries |
+| R5 | Courier shipping charge was whatever the browser posted (0 or negative). | ✅ Charged from the quote `/shipment/rates` gave this session |
+| R6 | Storefront checkout accepted staff-only fields (invoice discounts/adjustments, staff names, PO/LR, order date, code prefix). | ✅ Dropped unless the order comes from Add Order |
+| R7 | PayU: a valid success callback could be replayed; each replay credited the wallet again. Webhook stored any post. | ✅ One use per PayU payment id; webhook keeps only hash-valid posts |
+| R8 | Order re-payment, refund request, refund reason: any order / order line by id. Refund money would go to the requester. | ✅ Owner only |
+| R9 | Order tracking showed any order (name, address, items) by sequential code. | ✅ Signed in: own orders; guest: order code + email/phone on the order; rate-limited |
+| R10 | Order details / re-order, addresses (customer + seller), cart lines, support-ticket reply/view, messages, conversations, document requests, customer listings, wishlist, notifications: any record by id. | ✅ Owner only (staff where they need it) |
+| R11 | Uploads: any signed-in user could download/preview/delete any file. | ✅ Owner or admin/staff |
+| R12 | KYC documents (Aadhaar, PAN, GST, licences) saved public as `time()_originalName` with the client's extension. | ✅ New files: 40 random chars + safe extension. ⏳ Existing files keep guessable names (see 8) |
+| R13 | Gateway chosen from a posted `payment_option` (checkout, re-payment, wallet, packages, credit) could start any gateway. | ✅ Only `PAYMENT_GATEWAYS` (+ wallet/COD where they make sense) |
+| R14 | No rate limits on OTP send/verify, GST/IFSC/KYC lookups, registration. | ✅ `otp-send`, `otp-verify`, `paid-lookup`, `registration` limiters; `TRUSTED_PROXIES` so limits see visitor IPs |
+| R15 | Mobile app API (`/api/v2`): password reset brute-force, social login takeover, file overwrite/delete via `filename=../../.env`, any customer token could use seller endpoints (mark orders paid, edit any product/coupon), free wallet orders, invoices/carts/addresses of anyone. No sign the app is used. | ✅ API off unless `MOBILE_API_ENABLED=true`. ⏳ Fix before switching on (list in the round-2 API audit) |
+
+## 8. Still open after round 2
+
+| # | What | Who |
+|---|---|---|
+| O1 | **Vendor phone-home** in `vendor/aiz-packages/color-code-converter`: ~1 in 10 page renders sends the domain and the whole `addons` table (purchase codes) to activeitzone.com, with blocking curl and no timeout. Licence telemetry; removing it is a licence decision. It lives in `vendor/` (reinstalled by composer), so a fix means forking/replacing the package. | 👤 Decide |
+| O2 | Existing KYC files in `public/uploads/document/` keep guessable names. Rename them with random names and update the user columns (SQL), or move to private storage served by an admin-only route. | ⏳ |
+| O3 | `composer.lock`: Composer refuses to resolve because installed `laravel/framework` 10.48.22 and `setasign/fpdi` 2.5 have published security advisories. Upgrade to the latest 10.x / fpdi 2.6.x, test, then commit the lock. | ⏳ |
+| O4 | C4 (dead add-on routes): not done; views reference ~40 of their route names, removing them could break pages. Harmless once `APP_DEBUG=false`. | Won't do now |
+| O5 | Profile: password change without the current password; `new-user-email` marks the email verified without checking it. Reviews: rating not capped, no purchase required. | ⏳ |
+| O6 | SMS template `phone_number_verification` must exist with a DLT-approved body containing `[[code]]`, and an OTP provider must be active in Admin › OTP Configuration, or OTP login/registration will say "could not send". | 👤 Check before go-live |

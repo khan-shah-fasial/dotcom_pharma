@@ -51,8 +51,7 @@ class ForgotPasswordController extends Controller
         if (filter_var($request->email, FILTER_VALIDATE_EMAIL)) {
             $user = User::where('email', $request->email)->first();
             if ($user != null) {
-                $user->verification_code = rand(100000,999999);
-                $user->save();
+                \App\Services\PasswordResetCode::issue($user);
                 
                 $emailTemplate = EmailTemplate::whereIdentifier('password_reset_email_to_all')->first();
                 $emailSubject = $emailTemplate->subject;
@@ -82,8 +81,7 @@ class ForgotPasswordController extends Controller
         else{
             $user = User::where('phone', $phone)->first();
             if ($user != null) {
-                $user->verification_code = rand(100000,999999);
-                $user->save();
+                \App\Services\PasswordResetCode::issue($user);
                 SmsUtility::password_reset($user);
                 return view('otp_systems.frontend.auth.'.get_setting('authentication_layout_select').'.reset_with_phone');
             }

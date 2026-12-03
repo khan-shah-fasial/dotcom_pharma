@@ -19,19 +19,19 @@ use App\Http\Controllers\SmsTemplateController;
 //Verofocation phone
 Route::controller(OTPVerificationController::class)->group(function () {
     Route::get('/verification', 'verification')->name('verification');
-    Route::post('/verification', 'verify_phone')->name('verification.submit');
-    Route::get('/verification/phone/code/resend', 'resend_verificcation_code')->name('verification.phone.resend');
+    Route::post('/verification', 'verify_phone')->name('verification.submit')->middleware('throttle:otp-verify');
+    Route::get('/verification/phone/code/resend', 'resend_verificcation_code')->name('verification.phone.resend')->middleware('throttle:otp-send');
     
     //Forgot password phone
     Route::get('/password/phone/reset', 'show_reset_password_form')->name('password.phone.form');
-    Route::post('/password/reset/submit', 'reset_password_with_code')->name('password.update.phone');
+    Route::post('/password/reset/submit', 'reset_password_with_code')->name('password.update.phone')->middleware('throttle:otp-verify');
 
 
     // Send OTP
-    Route::post('/send-otp', 'sendOtp')->name('send-otp');
+    Route::post('/send-otp', 'sendOtp')->name('send-otp')->middleware('throttle:otp-send');
     Route::get('/otp-verification', 'otpVerificationPage')->name('otp-verification-page');
-    Route::get('/resend-otp/{phone}', 'resendOtp')->name('resend-otp');
-    Route::post('/validate-otp-code', 'validateOtpCode')->name('validate-otp-code');
+    Route::get('/resend-otp/{phone}', 'resendOtp')->name('resend-otp')->middleware('throttle:otp-send');
+    Route::post('/validate-otp-code', 'validateOtpCode')->name('validate-otp-code')->middleware('throttle:otp-verify');
 });
 
 //Admin

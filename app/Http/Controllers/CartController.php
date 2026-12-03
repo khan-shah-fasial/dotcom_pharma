@@ -507,9 +507,21 @@ class CartController extends Controller
     }
 
     //removes from Cart
+    /** A cart line of the current visitor only (signed-in user, or this session's guest cart). */
+    private function ownCartQuery(Request $request, $id)
+    {
+        $query = Cart::where('id', $id);
+        if (auth()->check()) {
+            return $query->where('user_id', auth()->id());
+        }
+        $tempUserId = $request->session()->get('temp_user_id');
+
+        return $tempUserId ? $query->where('temp_user_id', $tempUserId) : $query->whereRaw('1 = 0');
+    }
+
     public function removeFromCart(Request $request)
     {
-        $cart = Cart::find($request->id);
+        $cart = $this->ownCartQuery($request, $request->id)->first();
         if ($cart && !(bool) $cart->is_scheme) {
             $product = Product::find($cart->product_id);
             $product_stock = $product
@@ -521,14 +533,14 @@ class CartController extends Controller
                     })
                     ->first()
                 : null;
-            Cart::destroy($request->id);
+            Cart::destroy($cart->id);
             if ($product && $product_stock && $this->paidCartQuery($cart)->exists()) {
                 $this->syncSchemeCartLinesForStock($cart, $product, $product_stock);
             } else {
                 $this->deleteSchemeCartLine($cart);
             }
-        } else {
-            Cart::destroy($request->id);
+        } elseif ($cart) {
+            Cart::destroy($cart->id);
         }
         $authUser = auth()->user();
         if ($authUser != null) {
@@ -553,7 +565,7 @@ class CartController extends Controller
     //updated the quantity for a cart item
     public function updateQuantity(Request $request)
     {
-        $cartItem = Cart::findOrFail($request->id);
+        $cartItem = $this->ownCartQuery($request, $request->id)->firstOrFail();
         if ((bool) $cartItem->is_scheme) {
             if (auth()->user() != null) {
                 $carts = Cart::where('user_id', Auth::user()->id)->get();

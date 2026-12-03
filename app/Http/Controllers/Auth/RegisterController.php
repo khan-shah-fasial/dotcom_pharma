@@ -29,6 +29,22 @@ use function Ramsey\Uuid\v1;
 
 class RegisterController extends Controller
 {
+    /**
+     * KYC documents (GST, IEC, Aadhaar, PAN, passport, licences) live under public/uploads/document.
+     * The name used to be time()_originalName, easy to guess, and kept the client's extension.
+     * Now: 40 random characters + an extension from the allowed list only.
+     */
+    private static function kycFileName($file): string
+    {
+        $allowed = ['jpg', 'jpeg', 'png', 'webp', 'pdf'];
+        $ext = strtolower((string) ($file->guessExtension() ?: $file->getClientOriginalExtension()));
+        if (!in_array($ext, $allowed, true)) {
+            $ext = 'bin';
+        }
+
+        return \Illuminate\Support\Str::random(40) . '.' . $ext;
+    }
+
     private const DIGILOCKER_CACHE_TTL_MINUTES = 60;
 
     /*
@@ -100,8 +116,7 @@ class RegisterController extends Controller
                     'name' => $data['name'],
                     'phone' => '+'.$data['country_code'].'-'.$data['phone'],
                     'password' => Hash::make($data['password']),
-                    // 'verification_code' => rand(100000, 999999)
-                    'verification_code' => '123456',
+                    'verification_code' => (string) random_int(100000, 999999),
                     'approval_status' => 1,
                 ]);
 
@@ -429,9 +444,15 @@ class RegisterController extends Controller
 
     public function resendOtp(Request $request)
     {
-        // $otp = mt_rand(100000, 999999);
-        $otp = '123456';
+        $otp = \App\Services\OtpCode::generate();
         $timestamp = date('Y-m-d H:i:s');
+
+        if (!Session::has('phone') || !\App\Services\OtpCode::sendSms(Session::get('phone'), $otp)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Could not send the OTP. Please check the phone number and try again.',
+            ], 200);
+        }
 
         Session::put('otp', $otp);
         Session::put('otp_timestamp', $timestamp);
@@ -793,8 +814,15 @@ class RegisterController extends Controller
             Session::put('temp_id', $user->id);
         }
 
-        $otp = '123456';
+        $otp = \App\Services\OtpCode::generate();
         $timestamp = date('Y-m-d H:i:s'); // Use PHP's native date() function for timestamp
+
+        if (!\App\Services\OtpCode::sendSms($temp_phone, $otp)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Could not send the OTP. Please check the phone number and try again.',
+            ], 200);
+        }
 
         // Store OTP and timestamp in session
         Session::put('otp', $otp);
@@ -901,8 +929,15 @@ class RegisterController extends Controller
             Session::put('temp_id', $user->id);
         }
 
-        $otp = '123456';
+        $otp = \App\Services\OtpCode::generate();
         $timestamp = date('Y-m-d H:i:s'); // Use PHP's native date() function for timestamp
+
+        if (!\App\Services\OtpCode::sendEmail($request->email, $otp)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Could not send the code. Please check the email address and try again.',
+            ], 200);
+        }
 
         // Store OTP and timestamp in session
         Session::put('email_otp', $otp);
@@ -1202,14 +1237,14 @@ class RegisterController extends Controller
 
         if ($request->hasFile('gst_no_file')) {
             $file = $request->file('gst_no_file');
-            $document_name = time() . '_' . str_replace(' ', '-', $file->getClientOriginalName());
+            $document_name = self::kycFileName($file);
             $file->move($documentPath, $document_name);
             $gst_file = 'uploads/document/' . $document_name;
         }
 
         if ($request->hasFile('iec_no_file')) {
             $file = $request->file('iec_no_file');
-            $document_name = time() . '_' . str_replace(' ', '-', $file->getClientOriginalName());
+            $document_name = self::kycFileName($file);
             $file->move($documentPath, $document_name);
             $ice_file = 'uploads/document/' . $document_name;
         }
@@ -1483,28 +1518,28 @@ class RegisterController extends Controller
 
         if ($request->hasFile('aadhaar_no_file')) {
             $file = $request->file('aadhaar_no_file');
-            $document_name = time() . '_' . str_replace(' ', '-', $file->getClientOriginalName());
+            $document_name = self::kycFileName($file);
             $file->move($documentPath, $document_name);
             $aadhaar_no_file = 'uploads/document/' . $document_name;
         }
 
         if ($request->hasFile('pan_no_file')) {
             $file = $request->file('pan_no_file');
-            $document_name = time() . '_' . str_replace(' ', '-', $file->getClientOriginalName());
+            $document_name = self::kycFileName($file);
             $file->move($documentPath, $document_name);
             $pan_no_file = 'uploads/document/' . $document_name;
         }
 
         if ($request->hasFile('passport_no_file')) {
             $file = $request->file('passport_no_file');
-            $document_name = time() . '_' . str_replace(' ', '-', $file->getClientOriginalName());
+            $document_name = self::kycFileName($file);
             $file->move($documentPath, $document_name);
             $passport_no_file = 'uploads/document/' . $document_name;
         }
 
         if ($request->hasFile('photo_file')) {
             $file = $request->file('photo_file');
-            $document_name = time() . '_' . str_replace(' ', '-', $file->getClientOriginalName());
+            $document_name = self::kycFileName($file);
             $file->move($documentPath, $document_name);
             $photo_file = 'uploads/document/' . $document_name;
         }
@@ -1695,7 +1730,7 @@ class RegisterController extends Controller
         foreach ($fileFields as $field => $value) {
             if ($request->hasFile($field)) {
                 $file = $request->file($field);
-                $document_name = time() . '_' . str_replace(' ', '-', $file->getClientOriginalName());
+                $document_name = self::kycFileName($file);
                 $file->move($documentPath, $document_name);
                 $fileFields[$field] = 'uploads/document/' . $document_name;
             }

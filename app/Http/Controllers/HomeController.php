@@ -621,9 +621,14 @@ class HomeController extends Controller
 
         if($user == null){
 
-            // $otp = mt_rand(100000, 999999);
-            $otp = '123456';
+            $otp = \App\Services\OtpCode::generate();
             $timestamp = Carbon::now();
+            if (!\App\Services\OtpCode::sendSms($request->input('country_code_phone_code').'-'.$request->input('phone_code'), $otp)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Could not send the OTP. Please try again.',
+                ], 200);
+            }
             Session()->put('otp_update', $otp);
             Session()->put('otp_timestamp', $timestamp);
             $phone_update = $request->input('country_code_phone_code').'-'.$request->input('phone_code');
@@ -726,13 +731,51 @@ class HomeController extends Controller
 
     public function trackOrder(Request $request)
     {
-        if ($request->has('order_code')) {
+        // Order codes are sequential, so the code alone would show anyone's name, address and items.
+        // Signed in: own orders only. Guest: the order's email or phone as well.
+        if ($request->filled('order_code')) {
             $order = Order::where('code', $request->order_code)->first();
-            if ($order != null) {
+            if ($order != null && $this->mayTrackOrder($order, $request)) {
                 return view('frontend.track_order', compact('order'));
             }
         }
         return view('frontend.track_order');
+    }
+
+    private function mayTrackOrder(Order $order, Request $request): bool
+    {
+        if (Auth::check()) {
+            $user = Auth::user();
+            return (int) $order->user_id === (int) $user->id || in_array($user->user_type, ['admin', 'staff'], true);
+        }
+
+        $contact = trim((string) $request->input('contact'));
+        if ($contact === '') {
+            return false;
+        }
+        $shipping = json_decode((string) $order->shipping_address, true) ?: [];
+        $emails = array_filter([optional($order->user)->email, $shipping['email'] ?? null]);
+        $phones = array_filter([optional($order->user)->phone, $shipping['phone'] ?? null]);
+
+        if (filter_var($contact, FILTER_VALIDATE_EMAIL)) {
+            foreach ($emails as $email) {
+                if (strcasecmp(trim((string) $email), $contact) === 0) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        $digits = substr(preg_replace('/\D+/', '', $contact), -10);
+        if (strlen($digits) < 10) {
+            return false;
+        }
+        foreach ($phones as $phone) {
+            if (substr(preg_replace('/\D+/', '', (string) $phone), -10) === $digits) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public function product(Request $request, $slug)
@@ -1555,8 +1598,9 @@ class HomeController extends Controller
 
     public function email_change_callback(Request $request)
     {
-        if ($request->has('new_email_verificiation_code') && $request->has('email')) {
-            $verification_code_of_url_param =  $request->input('new_email_verificiation_code');
+        $verification_code_of_url_param = (string) $request->input('new_email_verificiation_code', '');
+        // An empty code used to match every user whose code is NULL (all of them): take over any account.
+        if (strlen($verification_code_of_url_param) >= 16 && filter_var($request->input('email'), FILTER_VALIDATE_EMAIL)) {
             $user = User::where('new_email_verificiation_code', $verification_code_of_url_param)->first();
 
             if ($user != null) {
@@ -1581,8 +1625,11 @@ class HomeController extends Controller
 
     public function reset_password_with_code(Request $request)
     {
-        if (($user = User::where('email', $request->email)->where('verification_code', $request->code)->first()) != null) {
-            if ($request->password == $request->password_confirmation) {
+        // Look the user up by email, then check the code (an empty code used to match NULL codes).
+        $user = filled($request->email) ? User::where('email', $request->email)->first() : null;
+        if (\App\Services\PasswordResetCode::check($user, $request->code)) {
+            if ($request->password == $request->password_confirmation && strlen((string) $request->password) >= 6) {
+                \App\Services\PasswordResetCode::consume($user);
                 $user->password = Hash::make($request->password);
                 $user->email_verified_at = date('Y-m-d h:m:s');
                 $user->save();

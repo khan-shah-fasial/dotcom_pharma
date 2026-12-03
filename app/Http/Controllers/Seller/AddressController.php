@@ -42,7 +42,7 @@ class AddressController extends Controller
      */
     public function edit($id)
     {
-        $data['address_data'] = Address::findOrFail($id);
+        $data['address_data'] = Address::where('user_id', Auth::id())->findOrFail($id);
         $data['states'] = State::where('status', 1)->where('country_id', $data['address_data']->country_id)->get();
         $data['cities'] = City::where('status', 1)->where('state_id', $data['address_data']->state_id)->get();
         
@@ -59,7 +59,7 @@ class AddressController extends Controller
      */
     public function update(Request $request, $id)
     {
-        $address = Address::findOrFail($id);
+        $address = Address::where('user_id', Auth::id())->findOrFail($id);
         
         $address->address       = $request->address;
         $address->country_id    = $request->country_id;
@@ -84,7 +84,7 @@ class AddressController extends Controller
      */
     public function destroy($id)
     {
-        $address = Address::findOrFail($id);
+        $address = Address::where('user_id', Auth::id())->findOrFail($id);
         if(!$address->set_default){
             $address->delete();
             return back();
@@ -120,7 +120,7 @@ class AddressController extends Controller
             $address->set_default = 0;
             $address->save();
         }
-        $address = Address::findOrFail($id);
+        $address = Address::where('user_id', Auth::id())->findOrFail($id);
         $address->set_default = 1;
         $address->save();
 

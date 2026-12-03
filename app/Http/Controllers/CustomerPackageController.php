@@ -165,7 +165,7 @@ class CustomerPackageController extends Controller
         }
 
         $decorator = __NAMESPACE__ . '\\Payment\\' . str_replace(' ', '', ucwords(str_replace('_', ' ', $request->payment_option))) . "Controller";
-        if (class_exists($decorator)) {
+        if (class_exists($decorator) && \App\Http\Middleware\BlockDisabledPaymentGateways::allowsWebOption($request->payment_option, ['wallet'])) {
             return (new $decorator)->pay($request);
         }
     }

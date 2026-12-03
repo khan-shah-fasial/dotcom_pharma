@@ -53,6 +53,10 @@ class OrderPlacementService
             'send_notification' => false,
         ], $options);
 
+        if ($options['source'] !== 'backend') {
+            $this->dropBackendOnlyFields($request);
+        }
+
         return $this->placeFromLines($customer, $lines, $request, $options);
     }
 
@@ -2195,6 +2199,36 @@ class OrderPlacementService
             app()->forgetInstance('pricing_user');
             if ($hadPrevious) {
                 app()->instance('pricing_user', $previous);
+            }
+        }
+    }
+
+    /**
+     * Fields only staff set on Add Order (invoice adjustments, staff names, PO/LR, back-dating,
+     * code prefix). A storefront customer could post them and have them printed on the GST
+     * invoice or change the order date/code, so storefront orders never read them.
+     */
+    public const BACKEND_ONLY_FIELDS = [
+        'pack_forwarding_amount', 'insurance_amount', 'other_charges_amount', 'amountwise_discount', 'cr_db_adjustment',
+        'pm_accountant_name', 'eway_bill_number', 'eway_bill_date',
+        'sales_executive_id', 'sales_person_id', 'packed_by', 'checked_by', 'billing_by',
+        'order_date', 'order_time', 'order_code_letter', 'order_company_code',
+        'po_number', 'po_date', 'lr_number', 'lr_date', 'document_type',
+    ];
+
+    protected function dropBackendOnlyFields(Request $request): void
+    {
+        $keys = array_merge(self::BACKEND_ONLY_FIELDS, array_values(array_filter(
+            array_keys($request->all()),
+            fn ($key) => is_string($key) && (str_starts_with($key, 'po_') || str_starts_with($key, 'lr_'))
+        )));
+        foreach ($keys as $key) {
+            $request->request->remove($key);
+            $request->query->remove($key);
+        }
+        if ($request->isJson()) {
+            foreach ($keys as $key) {
+                $request->json()->remove($key);
             }
         }
     }

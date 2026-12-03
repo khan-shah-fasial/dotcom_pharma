@@ -144,7 +144,7 @@ class CustomerProductController extends Controller
             ->where('digital', 0)
             ->with('childrenCategories')
             ->get();
-        $product    = CustomerProduct::find($id);
+        $product    = CustomerProduct::where('user_id', Auth::id())->findOrFail($id);
         $lang       = $request->lang;
         return view('frontend.user.customer.product_edit', compact('categories', 'product','lang'));
     }
@@ -158,7 +158,7 @@ class CustomerProductController extends Controller
      */
     public function update(Request $request, $id)
     {
-        $customer_product                       = CustomerProduct::find($id);
+        $customer_product                       = CustomerProduct::where('user_id', Auth::id())->findOrFail($id);
         if($request->lang == env("DEFAULT_LANGUAGE")){
             $customer_product->name             = $request->name;
             $customer_product->unit             = $request->unit;
@@ -213,7 +213,7 @@ class CustomerProductController extends Controller
      */
     public function destroy($id)
     {
-        $product = CustomerProduct::findOrFail($id);
+        $product = CustomerProduct::where('user_id', Auth::id())->findOrFail($id);
         $product->customer_product_translations()->delete();
 
         if (CustomerProduct::destroy($id)) {
@@ -234,7 +234,7 @@ class CustomerProductController extends Controller
 
     public function updateStatus(Request $request)
     {
-        $product = CustomerProduct::findOrFail($request->id);
+        $product = CustomerProduct::where('user_id', Auth::id())->findOrFail($request->id);
         $product->status = $request->status;
         if($product->save()){
             return 1;
@@ -244,7 +244,7 @@ class CustomerProductController extends Controller
 
     public function updatePublished(Request $request)
     {
-        $product = CustomerProduct::findOrFail($request->id);
+        $product = CustomerProduct::where('user_id', Auth::id())->findOrFail($request->id);
         $product->published = $request->status;
         if($product->save()){
             return 1;

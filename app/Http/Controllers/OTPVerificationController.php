@@ -35,7 +35,8 @@ class OTPVerificationController extends Controller
 
     public function verify_phone(Request $request){
         $user = Auth::user();
-        if ($user->verification_code == $request->verification_code) {
+        if (filled($user->verification_code) && filled($request->verification_code)
+            && hash_equals((string) $user->verification_code, (string) $request->verification_code)) {
             $user->email_verified_at = date('Y-m-d h:m:s');
             $user->save();
             offerUserWelcomeCoupon();
@@ -74,8 +75,11 @@ class OTPVerificationController extends Controller
     {
         $phone = "+{$request['country_code']}-{$request['phone']}";
         
-        if (($user = User::where('phone', $phone)->where('verification_code', $request->code)->first()) != null) {
-            if ($request->password == $request->password_confirmation) {
+        // Look the user up by phone, then check the code (an empty code used to match NULL codes).
+        $user = filled($request['phone']) ? User::where('phone', $phone)->first() : null;
+        if (\App\Services\PasswordResetCode::check($user, $request->code)) {
+            if ($request->password == $request->password_confirmation && strlen((string) $request->password) >= 6) {
+                \App\Services\PasswordResetCode::consume($user);
                 $user->password = Hash::make($request->password);
                 $user->email_verified_at = date('Y-m-d h:m:s');
                 $user->save();
@@ -174,10 +178,13 @@ class OTPVerificationController extends Controller
                 }
             }
 
-            // $user->otp_code = rand(100000,999999);
-            $user->otp_code = '123456';
+            $user->otp_code = \App\Services\OtpCode::generate();
             $user->otp_sent_time = date("Y-m-d H:i:s");
             $user->save();
+            if (!\App\Services\OtpCode::sendSms($user->phone, $user->otp_code)) {
+                flash(translate('Could not send the OTP. Please try again.'))->error();
+                return back();
+            }
             // SmsUtility::loginWithOtp($user);
             return redirect()->route('otp-verification-page', ['user_id' => encrypt($user->id)]);
         }
@@ -198,7 +205,10 @@ class OTPVerificationController extends Controller
     }
     
     public function validateOtpCode(Request $request){
-        $user = User::wherePhone($request->phone)->whereOtpCode($request->otp_code)->first();
+        // Empty phone/code would become whereNull() and match users with no OTP.
+        $user = (filled($request->phone) && preg_match('/^\d{6}$/', (string) $request->otp_code))
+            ? User::wherePhone($request->phone)->whereOtpCode($request->otp_code)->first()
+            : null;
         if($user != null){
 
             $otpValidityDuration  = 300;

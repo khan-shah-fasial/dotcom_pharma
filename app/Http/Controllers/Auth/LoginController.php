@@ -415,10 +415,20 @@ class LoginController extends Controller
 
         $user = User::where('phone', '+'.$request->input('country_code').'-'.$request->input('phone'))->first();
 
+        // Staff accounts sign in with their password only.
+        if ($user != null && in_array($user->user_type, ['admin', 'staff'], true)) {
+            $user = null;
+        }
+
         if($user != null){
 
-            // $otp = mt_rand(100000, 999999);
-            $otp = '123456';
+            $otp = \App\Services\OtpCode::generate();
+            if (!\App\Services\OtpCode::sendSms($user->phone, $otp)) {
+                return response()->json([
+                    'status' => false,
+                    'notification' => 'Could not send the OTP. Please try again or sign in with your password.',
+                ]);
+            }
             $timestamp = Carbon::now();
             Session()->put('otp_login', $otp);
             Session()->put('otp_timestamp', $timestamp);

@@ -135,6 +135,13 @@ return [
     'system_key' => env('SYSTEM_KEY'),
 
     /*
+     | Mobile app API (routes/api.php, routes/api_seller.php: /api/v2/...). Off unless a mobile
+     | app is live: the API has open findings (see GO_LIVE.md, section 7) that must be fixed
+     | before it is switched on. The website does not use it.
+     */
+    'mobile_api' => (bool) env('MOBILE_API_ENABLED', false),
+
+    /*
     |--------------------------------------------------------------------------
     | Autoloaded Service Providers
     |--------------------------------------------------------------------------

@@ -30,7 +30,8 @@ class WalletController extends Controller
         $request->session()->put('payment_data', $data);
 
         $decorator = __NAMESPACE__ . '\\Payment\\' . str_replace(' ', '', ucwords(str_replace('_', ' ', $request->payment_option))) . "Controller";
-        if (class_exists($decorator)) {
+        // Top-ups only through a live gateway (not wallet / cash on delivery).
+        if (class_exists($decorator) && \App\Http\Middleware\BlockDisabledPaymentGateways::allowsWebOption($request->payment_option, [])) {
             return (new $decorator)->pay($request);
         }
     }

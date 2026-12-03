@@ -82,6 +82,17 @@ class BlockDisabledPaymentGateways
         return $next($request);
     }
 
+    /**
+     * For code that picks Payment\<Option>Controller from a posted payment_option: is that
+     * option a website gateway in PAYMENT_GATEWAYS, or one of the non-gateway options given?
+     */
+    public static function allowsWebOption(?string $option, array $alsoAllowed = ['wallet', 'cash_on_delivery']): bool
+    {
+        $option = strtolower(trim((string) $option));
+
+        return $option !== '' && in_array($option, array_merge(config('payment_gateways.web', []), $alsoAllowed), true);
+    }
+
     /** Plain 404: this runs before the session starts, so no themed error page. */
     private function notFound(): Response
     {

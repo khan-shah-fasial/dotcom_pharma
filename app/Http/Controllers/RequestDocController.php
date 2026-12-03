@@ -79,7 +79,6 @@ class RequestDocController extends Controller
         try {
             $request->validate([
                 'email'      => ['required', 'email'],
-                'user_id'    => ['required', 'integer'],
                 'name'       => ['required', 'string', 'max:255'],
                 'type'       => ['required', 'in:tender,bid'],
                 'type_input' => ['nullable', 'string', 'max:255'],
@@ -91,7 +90,7 @@ class RequestDocController extends Controller
             $expiryIST  = Carbon::now('Asia/Kolkata')->addYear()->toDateString();
 
             $doc = RequestDoc::create([
-                'user_id'     => $request->integer('user_id'),
+                'user_id'     => Auth::id(), // was taken from the form
                 'name'        => $request->string('name'),
                 'email'       => $request->string('email'),
                 'type'        => $request->string('type'),

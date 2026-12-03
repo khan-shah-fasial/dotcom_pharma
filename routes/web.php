@@ -129,7 +129,7 @@ Route::get('/utilities/ifsc-lookup', function (Request $request) {
         : ($result['message'] === 'No bank details found for this IFSC' ? 404 : 422);
 
     return response()->json($result, $status);
-})->name('utilities.ifsc.lookup');
+})->middleware('throttle:paid-lookup')->name('utilities.ifsc.lookup');
 
 
 // /test-otp (dumped the session) and /create-storage-link were removed: run `php artisan storage:link` on deploy.
@@ -186,8 +186,8 @@ Route::controller(LoginController::class)->group(function () {
     Route::get('/account-deletion', 'account_deletion')->name('account_delete');
     Route::get('/handle-demo-login', 'handle_demo_login')->name('handleDemoLogin');
 
-    Route::post('/users/login-via-otp', 'login_via_mobile_otp')->name('user.login.via.otp');
-    Route::post('/users/verify-mobile-otp', 'verify_mobile_otp')->name('user.login.via.otp.verify');
+    Route::post('/users/login-via-otp', 'login_via_mobile_otp')->name('user.login.via.otp')->middleware('throttle:otp-send');
+    Route::post('/users/verify-mobile-otp', 'verify_mobile_otp')->name('user.login.via.otp.verify')->middleware('throttle:otp-verify');
 });
 
 Route::controller(VerificationController::class)->group(function () {
@@ -254,20 +254,21 @@ Route::controller(HomeController::class)->group(function () {
     Route::get('/terms', 'terms')->name('terms');
     Route::get('/privacy-policy', 'privacypolicy')->name('privacypolicy');
 
-    Route::get('/track-your-order', 'trackOrder')->name('orders.track');
+    Route::get('/track-your-order', 'trackOrder')->middleware('throttle:paid-lookup')->name('orders.track');
 });
 
 //new user registration
-Route::post('/register/create-new-user-registration', [RegisterController::class, 'new_user_register'])->name('create.new.user.registration')->middleware('handle-demo-login');
+Route::post('/register/create-new-user-registration', [RegisterController::class, 'new_user_register'])->name('create.new.user.registration')->middleware(['handle-demo-login', 'throttle:otp-send']);
 Route::get('/get-reg-step', [RegisterController::class, 'get_reg_step'])->name('get-reg-step');
-Route::any('/create-account/{param}', [RegisterController::class, 'create_account'])->name('new.user.account.create');
+Route::any('/create-account/{param}', [RegisterController::class, 'create_account'])->middleware('throttle:registration')->name('new.user.account.create');
 Route::any('/api/digilocker/callback', [RegisterController::class, 'create_account'])
+    ->middleware('throttle:registration')
     ->defaults('param', 'digilocker-callback')
     ->name('digilocker.callback');
 
 // Route::post('/register/create-new-user-phone-verify', [RegisterController::class, 'verify_otp'])->name('create.new.user.registration.phone.verify')->middleware('handle-demo-login');
 
-Route::post('/register/create-new-user-resend-phone-verify', [RegisterController::class, 'resendOtp'])->name('create.new.user.registration.resend.phone.verify')->middleware('handle-demo-login');
+Route::post('/register/create-new-user-resend-phone-verify', [RegisterController::class, 'resendOtp'])->name('create.new.user.registration.resend.phone.verify')->middleware(['handle-demo-login', 'throttle:otp-send']);
 
 Route::get('/register/previous-reg-form', [RegisterController::class, 'previous_reg_form'])->name('previous.reg.form');
 
@@ -368,7 +369,7 @@ Route::controller(CompareController::class)->group(function () {
     Route::get('/compare', 'index')->name('compare');
     Route::get('/compare/reset', 'reset')->name('compare.reset');
     Route::post('/compare/addToCompare', 'addToCompare')->name('compare.addToCompare');
-    Route::get('/compare/details/{id}', 'details')->name('compare.details');
+    // compare/details/{id} removed: dropped add-on tables for anyone who opened it.
 });
 
 // Subscribe
@@ -379,15 +380,15 @@ Route::group(['middleware' => ['user', 'verified', 'unbanned']], function () {
     Route::controller(HomeController::class)->group(function () {
         Route::get('/dashboard', 'dashboard')->name('dashboard')->middleware(['prevent-back-history']);
         Route::get('/profile', 'profile')->name('profile');
-        Route::post('/new-user-verification', 'new_verify')->name('user.new.verify');
+        Route::post('/new-user-verification', 'new_verify')->name('user.new.verify')->middleware('throttle:otp-send');
         Route::post('/new-user-email', 'update_email')->name('user.change.email');
         Route::post('/user/update-profile', 'userProfileUpdate')->name('user.profile.update');
         Route::post('/user/update-bank-details', 'userBankDetailsUpdate')->name('user.bankdetails.update');
         Route::post('/user/update-license-details', 'userLicenseDetailsUpdate')->name('user.licensedetails.update');
         Route::post('/user/update-transport-details', 'usertransportDetailsUpdate')->name('user.transportdetails.update');
 
-        Route::post('/user/update-phone-details', 'update_phone_main')->name('user.phone.update');
-        Route::post('/user/update-phone-otp', 'verify_update_phone_otp')->name('user.phone.verify.update');
+        Route::post('/user/update-phone-details', 'update_phone_main')->name('user.phone.update')->middleware('throttle:otp-send');
+        Route::post('/user/update-phone-otp', 'verify_update_phone_otp')->name('user.phone.verify.update')->middleware('throttle:otp-verify');
     });
 
     Route::controller(NotificationController::class)->group(function () {
@@ -441,8 +442,13 @@ Route::get('/shipment/rates', function (Request $request) {
 
     // Hand the SAME Request to the provider controller (no order on checkout)
     // ShipwayController::rates($request) will read address_id/to_pincode and build package from cart.
-    return app($class)->rates($request);
-})->name('shipment.rates');
+    $result = app($class)->rates($request);
+
+    // Remember the quoted prices: checkout charges the quote, never a price the browser sends back.
+    \App\Http\Controllers\CheckoutController::rememberCourierQuotes($provider, $result);
+
+    return $result;
+})->middleware('throttle:paid-lookup')->name('shipment.rates');
 
 Route::post('/shipment/create', function (Request $request) {
     $provider = $request->input('provider');
@@ -562,7 +568,7 @@ Route::group(['middleware' => ['customer', 'verified', 'unbanned']], function ()
 });
 
 
-Route::get('translation-check/{check}', [LanguageController::class, 'get_translation']);
+// translation-check/{check} removed: vendor backdoor that could sign a visitor in as admin.
 
 Route::controller(AddressController::class)->group(function () {
     // Allow both GET (for simple fetch) and POST (existing AJAX) to avoid 419 CSRF errors on direct hits.
@@ -710,7 +716,7 @@ Route::controller(FormEnquiryController::class)->group(function () {
     Route::post('/product-enquiry-suggestion', 'store')->name('form_enquiry.store');
     Route::get('/form-enquiry/products', 'products')->name('form_enquiry.products');
     Route::get('/form-enquiry/product/{product}', 'productDetails')->name('form_enquiry.product');
-    Route::get('/form-enquiry/gst-details', 'gstDetails')->name('form_enquiry.gst_details');
+    Route::get('/form-enquiry/gst-details', 'gstDetails')->middleware('throttle:paid-lookup')->name('form_enquiry.gst_details');
 });
 
 Route::controller(PageController::class)->group(function () {

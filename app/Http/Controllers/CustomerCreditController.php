@@ -309,7 +309,7 @@ class CustomerCreditController extends Controller
         ]);
 
         $decorator = __NAMESPACE__ . '\\Payment\\' . str_replace(' ', '', ucwords(str_replace('_', ' ', $payment->payment_method))) . 'Controller';
-        if (class_exists($decorator)) {
+        if (class_exists($decorator) && \App\Http\Middleware\BlockDisabledPaymentGateways::allowsWebOption($payment->payment_method, [])) {
             return (new $decorator)->pay($request);
         }
 

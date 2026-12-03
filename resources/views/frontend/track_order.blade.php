@@ -31,8 +31,14 @@
                             </div>
                             <div class="form-box-content p-3">
                                 <div class="form-group">
-                                    <input type="text" class="form-control rounded-0 mb-3" placeholder="{{ translate('Order Code')}}" name="order_code" required>
+                                    <input type="text" class="form-control rounded-0 mb-3" placeholder="{{ translate('Order Code')}}" name="order_code" value="{{ request('order_code') }}" required>
+                                    @guest
+                                        <input type="text" class="form-control rounded-0 mb-3" placeholder="{{ translate('Email or phone used on the order')}}" name="contact" value="{{ request('contact') }}" required>
+                                    @endguest
                                 </div>
+                                @if (request()->filled('order_code') && !isset($order))
+                                    <div class="alert alert-warning rounded-0 fs-13">{{ translate('No order found for these details.') }}</div>
+                                @endif
                                 <div class="text-right">
                                     <button type="submit" class="btn btn-primary rounded-0 w-150px">{{ translate('Track Order')}}</button>
                                 </div>

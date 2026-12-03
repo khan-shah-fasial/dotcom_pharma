@@ -15,6 +15,19 @@ class TrustProxies extends Middleware
     protected $proxies;
 
     /**
+     * TRUSTED_PROXIES in .env: empty when visitors reach this server directly; "*" or a
+     * comma list of proxy IPs when it sits behind a load balancer / CDN. Without it, rate
+     * limits and logs see the proxy's IP instead of the visitor's.
+     */
+    public function __construct()
+    {
+        $value = trim((string) env('TRUSTED_PROXIES', ''));
+        if ($value !== '') {
+            $this->proxies = $value === '*' ? '*' : array_map('trim', explode(',', $value));
+        }
+    }
+
+    /**
      * The headers that should be used to detect proxies.
      *
      * @var int

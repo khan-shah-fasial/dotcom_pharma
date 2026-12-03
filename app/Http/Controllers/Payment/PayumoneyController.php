@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers\Payment;
 
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+
 use App\Http\Controllers\Api\V2\Seller\SellerPackageController;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\CheckoutController;
@@ -43,6 +46,15 @@ class PayumoneyController extends Controller
     {
         if($this->validateHash($request->all()) && $request->status == 'success'){
 
+            // A valid success POST can be sent again (the customer sees it in the browser);
+            // each PayU payment completes one order / top-up only.
+            $payuId = (string) ($request->mihpayid ?: $request->txnid);
+            if ($payuId === '' || !Cache::add('payu_payment:' . $payuId, 1, now()->addDays(30)) || $this->alreadyRecorded($payuId)) {
+                Log::warning('PayU success callback repeated', ['mihpayid' => $request->mihpayid, 'txnid' => $request->txnid]);
+                flash(translate('This payment was already processed.'))->warning();
+                return redirect()->route('home');
+            }
+
             // Get data from response
             $payment_detalis = json_encode($request->all());
             $user_id = $request->udf1;
@@ -54,6 +66,7 @@ class PayumoneyController extends Controller
             }
 
             // currency data
+            $currency_data = null;
             if(isset($request->udf3) && !empty($request->udf3)){
                 $currency_data = Currency::where('code', $request->udf3)->first();
             }
@@ -62,7 +75,9 @@ class PayumoneyController extends Controller
             $user = auth()->user();
             if (!$user) {
                 $user = User::find($user_id);
-                auth()->login($user);
+                if ($user) {
+                    auth()->login($user);
+                }
             }         
 
             if ($currency_data) {
@@ -97,6 +112,11 @@ class PayumoneyController extends Controller
 
     public function paymentWebhook(Request $request)
     {
+        // Anyone can post here: only keep what carries a valid PayU hash.
+        if (!$request->filled('hash') || !$this->validateHash($request->all())) {
+            return response('ignored', 200);
+        }
+
         //create file
         $fileContent = [
             'headers' => $request->headers->all(),
@@ -134,24 +154,45 @@ class PayumoneyController extends Controller
         }
     } 
 
+    /** Has this PayU payment already completed an order or wallet top-up? */
+    private function alreadyRecorded(string $payuId): bool
+    {
+        // payment_details is the json_encode()d PayU response, so the id appears as "mihpayid":"<id>".
+        $needle = '%' . addcslashes('"mihpayid":"' . $payuId . '"', '%_\\') . '%';
+
+        return Order::where('payment_details', 'like', $needle)->exists()
+            || \App\Models\Wallet::where('payment_details', 'like', $needle)->exists();
+    }
+
     public function validateHash(array $data)
     {
         // Get the values from .env
         $salt = env('PAYUMONEY_SALT');
-        $key = env('PAYUMONEY_KEY');  
+        $key = env('PAYUMONEY_KEY');
+
+        // Junk posts answer "invalid" instead of a 500. Other fields may be empty
+        // (Laravel turns "" into null), so they default to "" below.
+        foreach (['status', 'txnid', 'amount', 'hash'] as $field) {
+            if (!isset($data[$field]) || !is_scalar($data[$field])) {
+                return false;
+            }
+        }
+        if (empty($salt) || empty($key)) {
+            return false;
+        }
         
         // Get the values from the response data
         $status = $data['status'];
         $txnid = $data['txnid'];
         $amount = $data['amount'];
-        $productinfo = $data['productinfo'];
-        $firstname = $data['firstname'];
-        $email = $data['email'];
-        $udf1 = $data['udf1'];
-        $udf2 = $data['udf2'];
-        $udf3 = $data['udf3'];
-        $udf4 = $data['udf4'];
-        $udf5 = $data['udf5'];
+        $productinfo = (string) ($data['productinfo'] ?? '');
+        $firstname = (string) ($data['firstname'] ?? '');
+        $email = (string) ($data['email'] ?? '');
+        $udf1 = (string) ($data['udf1'] ?? '');
+        $udf2 = (string) ($data['udf2'] ?? '');
+        $udf3 = (string) ($data['udf3'] ?? '');
+        $udf4 = (string) ($data['udf4'] ?? '');
+        $udf5 = (string) ($data['udf5'] ?? '');
 
         // Generate the hash sequence
         //sha512(SALT|status||||||udf5|udf4|udf3|udf2|udf1|email|firstname|productinfo|amount|txnid|key) -- this is hash making mechanism in response by docs 
@@ -161,7 +202,7 @@ class PayumoneyController extends Controller
         $generatedHash = hash("sha512", $retHashSeq);
 
         // Compare the generated hash with the received hash
-        if (strtolower($generatedHash) === strtolower($data['hash'])) {
+        if (hash_equals(strtolower($generatedHash), strtolower((string) $data['hash']))) {
             return true;
         } else {
             return false;

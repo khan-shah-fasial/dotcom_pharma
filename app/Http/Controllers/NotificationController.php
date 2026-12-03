@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Notifications\CustomNotification;
 use Illuminate\Http\Request;
 use DB;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Notification;
 use Validator;
 use Redirect;
@@ -135,7 +136,14 @@ class NotificationController extends Controller
     }
 
     public function bulkDeleteCustomer(Request $request){
-        $this->bulkDelete($request->all());
+        // Own notifications only.
+        $ids = (array) $request->input('notification_ids', []);
+        if ($ids) {
+            DB::table('notifications')->whereIn('id', $ids)
+                ->where('notifiable_type', User::class)
+                ->where('notifiable_id', Auth::id())
+                ->delete();
+        }
         return 1;
     }
 

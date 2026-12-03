@@ -593,7 +593,8 @@ class AizUploadController extends Controller
             return 'blocked';
         }
 
-        if (auth()->user()->user_type == 'seller' && $upload->user_id != auth()->user()->id) {
+        // Owner or admin/staff only (was: only sellers were checked).
+        if (!in_array(auth()->user()->user_type, ['admin', 'staff'], true) && (int) $upload->user_id !== (int) auth()->id()) {
             return 'forbidden';
         }
 
@@ -703,10 +704,23 @@ class AizUploadController extends Controller
         }
     }
 
+    /** Uploads the signed-in user may see: their own, or all of them for admin/staff. */
+    private function visibleUploads()
+    {
+        $user = Auth::user();
+        $query = Upload::query();
+        if (!$user || !in_array($user->user_type, ['admin', 'staff'], true)) {
+            $query->where('user_id', $user ? $user->id : 0);
+        }
+
+        return $query;
+    }
+
     public function get_preview_files(Request $request)
     {
-        $ids = explode(',', $request->ids);
-        $files = Upload::whereIn('id', $ids)->get();
+        $ids = explode(',', (string) $request->ids);
+        // Own files only (staff see all): ids are sequential and rows carry other users' documents.
+        $files = $this->visibleUploads()->whereIn('id', $ids)->get();
         $new_file_array = [];
         foreach ($files as $file) {
             $file['file_name'] = my_asset($file->file_name);
@@ -750,7 +764,10 @@ class AizUploadController extends Controller
     //Download project attachment
     public function attachment_download($id)
     {
-        $project_attachment = Upload::find($id);
+        $project_attachment = $this->visibleUploads()->find($id);
+        if (!$project_attachment) {
+            abort(404);
+        }
         try {
             $file_path = public_path($project_attachment->file_name);
             return Response::download($file_path);
@@ -762,7 +779,7 @@ class AizUploadController extends Controller
     //Download project attachment
     public function file_info(Request $request)
     {
-        $file = Upload::findOrFail($request['id']);
+        $file = $this->visibleUploads()->findOrFail($request['id']);
 
         return (auth()->user()->user_type == 'seller')
             ? view('seller.uploads.info', compact('file'))

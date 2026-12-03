@@ -52,9 +52,9 @@ class WishlistController extends Controller
 
     public function remove(Request $request)
     {
-        $wishlist = Wishlist::findOrFail($request->id);
+        $wishlist = Wishlist::where('user_id', Auth::id())->findOrFail($request->id); // own wishlist only
         if($wishlist!=null){
-            if(Wishlist::destroy($request->id)){
+            if(Wishlist::destroy($wishlist->id)){
                 return view('frontend.partials.wishlist');
             }
         }

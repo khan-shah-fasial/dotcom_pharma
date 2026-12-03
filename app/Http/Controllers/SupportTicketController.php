@@ -127,9 +127,11 @@ class SupportTicketController extends Controller
 
     public function seller_store(Request $request)
     {
+        // Reply only on your own ticket, as yourself (ticket_id / user_id came from the form).
+        $ticket = Ticket::where('id', $request->ticket_id)->where('user_id', Auth::id())->firstOrFail();
         $ticket_reply = new TicketReply;
-        $ticket_reply->ticket_id = $request->ticket_id;
-        $ticket_reply->user_id = $request->user_id;
+        $ticket_reply->ticket_id = $ticket->id;
+        $ticket_reply->user_id = Auth::id();
         $ticket_reply->reply = $request->reply;
         $ticket_reply->files = $request->attachments;
         $ticket_reply->ticket->viewed = 0;
@@ -152,7 +154,7 @@ class SupportTicketController extends Controller
      */
     public function show($id)
     {
-        $ticket = Ticket::findOrFail(decrypt($id));
+        $ticket = Ticket::where('id', decrypt($id))->where('user_id', Auth::id())->firstOrFail(); // own tickets only
         $ticket->client_viewed = 1;
         $ticket->save();
         $ticket_replies = $ticket->ticketreplies;

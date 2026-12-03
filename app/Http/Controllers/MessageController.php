@@ -37,8 +37,15 @@ class MessageController extends Controller
     public function store(Request $request)
     {
         $authUser = Auth::user();
+        // Only a conversation you are part of (staff can answer any).
+        $conversationRow = \App\Models\Conversation::findOrFail($request->conversation_id);
+        abort_unless(
+            in_array((int) $authUser->id, [(int) $conversationRow->sender_id, (int) $conversationRow->receiver_id], true)
+                || in_array($authUser->user_type, ['admin', 'staff'], true),
+            404
+        );
         $message = new Message;
-        $message->conversation_id = $request->conversation_id;
+        $message->conversation_id = $conversationRow->id;
         $message->user_id = $authUser->id;
         $message->message = $request->message;
         $message->save();

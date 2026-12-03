@@ -331,8 +331,12 @@ class CheckoutController extends Controller
         if ($request->session()->get('combined_order_id') != null) {
             // If block for Online payment, wallet and cash on delivery. Else block for Offline payment
             $decorator = __NAMESPACE__ . '\\Payment\\' . str_replace(' ', '', ucwords(str_replace('_', ' ', $request->payment_option))) . "Controller";
-            if (class_exists($decorator)) {
+            if (class_exists($decorator) && \App\Http\Middleware\BlockDisabledPaymentGateways::allowsWebOption($request->payment_option)) {
                 return (new $decorator)->pay($request);
+            }
+            elseif (class_exists($decorator)) {
+                flash(translate('This payment method is not available.'))->error();
+                return back();
             }
             else {
                 $combined_order = CombinedOrder::findOrFail($request->session()->get('combined_order_id'));
@@ -915,6 +919,35 @@ class CheckoutController extends Controller
         return view('frontend.partials.cart.cart_summary', compact('carts', 'proceed'))->render();
     }
 
+    /** Keep the courier quotes shown at checkout, keyed provider:carrier_id, for this session. */
+    public static function rememberCourierQuotes(string $provider, $result): void
+    {
+        if ($result instanceof \Illuminate\Http\JsonResponse) {
+            $result = $result->getData(true);
+        }
+        $rows = is_array($result) ? ($result['data'] ?? []) : [];
+        $quotes = (array) session('courier_quotes', []);
+        foreach ((array) $rows as $row) {
+            $row = (array) $row;
+            $carrier = (string) ($row['carrier_id'] ?? '');
+            $price = $row['price'] ?? null;
+            if ($carrier === '' || !is_numeric($price)) {
+                continue;
+            }
+            $name = strtolower((string) ($row['provider'] ?? $provider));
+            $quotes[$name . ':' . $carrier] = max(0.0, (float) $price);
+        }
+        session(['courier_quotes' => $quotes]);
+    }
+
+    private static function quotedCourierCharge(string $provider, string $carrierId): ?float
+    {
+        $quotes = (array) session('courier_quotes', []);
+        $key = strtolower($provider) . ':' . $carrierId;
+
+        return array_key_exists($key, $quotes) ? (float) $quotes[$key] : null;
+    }
+
     public function updateDeliveryInfoByShipping(Request $request)
     {
         $proceed = 0;
@@ -929,8 +962,12 @@ class CheckoutController extends Controller
         }
 
         $ownerId   = (int) $request->user_id;
-        // $carrierId = (int) $request->carrier_id;
-        $fee       = (float) ($request->input('charge', 0));
+        // The fee is the courier's quote from /shipment/rates for this session, never the
+        // "charge" the browser posts (that let a customer set shipping to 0 or negative).
+        $fee       = self::quotedCourierCharge((string) $request->input('shipping_name'), (string) $request->input('carrier_id'));
+        if ($fee === null) {
+            return response()->json(['message' => translate('Please choose the delivery service again.')], 422);
+        }
 
         // apply to this owner's items; charge once
         $userCarts = $carts->where('owner_id', $ownerId)->values();
@@ -1000,7 +1037,8 @@ class CheckoutController extends Controller
     }
 
     public function orderRePayment(Request $request){
-        $order = Order::findOrFail($request->order_id);
+        // Only the customer's own order (ids are sequential).
+        $order = Order::where('id', $request->order_id)->where('user_id', Auth::id())->firstOrFail();
         if($order != null){
             $request->session()->put('payment_type', 'order_re_payment');
             $data['order_id'] = $order->id;
@@ -1009,8 +1047,14 @@ class CheckoutController extends Controller
 
             // If block for Online payment, wallet and cash on delivery. Else block for Offline payment
             $decorator = __NAMESPACE__ . '\\Payment\\' . str_replace(' ', '', ucwords(str_replace('_', ' ', $request->payment_option))) . "Controller";
-            if (class_exists($decorator)) {
+            // Only gateways switched on in PAYMENT_GATEWAYS, plus wallet and COD
+            // (the gateway URL block can't see this direct call).
+            if (class_exists($decorator) && \App\Http\Middleware\BlockDisabledPaymentGateways::allowsWebOption($request->payment_option)) {
                 return (new $decorator)->pay($request);
+            }
+            elseif (class_exists($decorator)) {
+                flash(translate('This payment method is not available.'))->error();
+                return back();
             }
             else {
                 $manual_payment_data = array(

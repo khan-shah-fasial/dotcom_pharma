@@ -40,9 +40,12 @@ class RouteServiceProvider extends ServiceProvider
    */
     public function map()
     {
-      $this->mapApiRoutes();
+      // Mobile app API: only when MOBILE_API_ENABLED=true (config/app.php mobile_api).
+      if (config('app.mobile_api')) {
+        $this->mapApiRoutes();
 
-      $this->mapApiSellerRoutes();
+        $this->mapApiSellerRoutes();
+      }
 
       $this->mapAdminRoutes();
 
@@ -357,6 +360,38 @@ class RouteServiceProvider extends ServiceProvider
     {
         RateLimiter::for('api', function (Request $request) {
             return Limit::perMinute(600)->by(optional($request->user())->id ?: $request->ip());
+        });
+
+        // Sending an OTP costs an SMS: per IP, a few a minute and a cap per hour.
+        RateLimiter::for('otp-send', function (Request $request) {
+            return [
+                Limit::perMinute(5)->by('otp-send-m:' . $request->ip()),
+                Limit::perHour(20)->by('otp-send-h:' . $request->ip()),
+            ];
+        });
+
+        // Checking an OTP / reset code: stop guessing 4–6 digit codes.
+        RateLimiter::for('otp-verify', function (Request $request) {
+            return [
+                Limit::perMinute(10)->by('otp-verify-m:' . $request->ip()),
+                Limit::perHour(60)->by('otp-verify-h:' . $request->ip()),
+            ];
+        });
+
+        // GSTIN / IFSC / KYC lookups call paid APIs (Surepass) per request.
+        RateLimiter::for('paid-lookup', function (Request $request) {
+            return [
+                Limit::perMinute(20)->by('lookup-m:' . $request->ip()),
+                Limit::perDay(300)->by('lookup-d:' . $request->ip()),
+            ];
+        });
+
+        // Registration wizard: each step is a request, some steps call Surepass.
+        RateLimiter::for('registration', function (Request $request) {
+            return [
+                Limit::perMinute(60)->by('reg-m:' . $request->ip()),
+                Limit::perDay(600)->by('reg-d:' . $request->ip()),
+            ];
         });
     }
 

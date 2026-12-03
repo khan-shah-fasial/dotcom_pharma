@@ -44,7 +44,8 @@ class AddressController extends Controller
         $address->type = in_array($requestedType, [Address::TYPE_BILLING, Address::TYPE_SHIPPING], true)
             ? $requestedType
             : Address::TYPE_SHIPPING;
-        if ($request->has('customer_id')) {
+        // Only staff may add an address to someone else's account.
+        if ($request->filled('customer_id') && in_array(optional(Auth::user())->user_type, ['admin', 'staff'], true)) {
             $address->user_id   = $request->customer_id;
         } else {
             $address->user_id   = Auth::user()->id;
@@ -83,7 +84,7 @@ class AddressController extends Controller
      */
     public function edit($id)
     {
-        $data['address_data'] = Address::findOrFail($id);
+        $data['address_data'] = Address::where('user_id', Auth::id())->findOrFail($id); // own addresses only
         $data['states'] = State::where('status', 1)->where('country_id', $data['address_data']->country_id)->get();
         $data['cities'] = City::where('status', 1)->where('state_id', $data['address_data']->state_id)->get();
 
@@ -101,7 +102,7 @@ class AddressController extends Controller
      */
     public function update(Request $request, $id)
     {
-        $address = Address::findOrFail($id);
+        $address = Address::where('user_id', Auth::id())->findOrFail($id); // own addresses only
 
         $requestedType = $request->input('type', $address->type ?? Address::TYPE_SHIPPING);
         $address->type = in_array($requestedType, [Address::TYPE_BILLING, Address::TYPE_SHIPPING], true)
@@ -133,7 +134,7 @@ class AddressController extends Controller
      */
     public function destroy($id)
     {
-        $address = Address::findOrFail($id);
+        $address = Address::where('user_id', Auth::id())->findOrFail($id); // own addresses only
         if (!$address->set_default) {
             $address->delete();
             return back();
@@ -254,7 +255,7 @@ class AddressController extends Controller
             $address->set_default = 0;
             $address->save();
         }
-        $address = Address::findOrFail($id);
+        $address = Address::where('user_id', Auth::id())->findOrFail($id); // own addresses only
         $address->set_default = 1;
         $address->save();
 

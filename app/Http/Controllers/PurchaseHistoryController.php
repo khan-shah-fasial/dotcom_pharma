@@ -122,7 +122,7 @@ class PurchaseHistoryController extends Controller
 
     public function purchase_history_details($id)
     {
-        $order = Order::findOrFail(decrypt($id));
+        $order = Order::where('id', decrypt($id))->where('user_id', Auth::id())->firstOrFail(); // own orders only
         if(env('DEMO_MODE') != 'On'){            
             $order->delivery_viewed = 1;
             $order->payment_status_viewed = 1;
@@ -205,7 +205,7 @@ class PurchaseHistoryController extends Controller
             }
         }
 
-        $order = Order::findOrFail(decrypt($id));
+        $order = Order::where('id', decrypt($id))->where('user_id', Auth::id())->firstOrFail(); // own orders only
         $success_msgs = [];
         $failed_msgs = [];
         $data['user_id'] = $user_id;

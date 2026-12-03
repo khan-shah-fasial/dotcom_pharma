@@ -51,12 +51,10 @@ class Handler extends ExceptionHandler
             return response('', 404);
         }
 
+        // (A vendor hook here sent /customer-products/admin errors to a licence check that could
+        // sign the visitor in as admin. Removed.)
         if($this->isHttpException($e))
         {
-            if ($request->is('customer-products/admin')) {
-                return NgeniusUtility::initPayment();
-            }
-            
             return parent::render($request, $e);
         }
         else
