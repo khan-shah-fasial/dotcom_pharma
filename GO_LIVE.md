@@ -172,3 +172,18 @@ Tests: `tests/Feature/GoLiveRound4Test.php` (9 tests). Full suite: 194 tests, 0 
 
 Not covered by tests (need real gateways): a live PayU and Razorpay payment with credit applied, a courier quote → order → AWB booking, and one real OTP SMS through the active provider (Nexmo). Do these on staging before go-live.
 
+
+---
+
+# Migrations (2026-12-04, branch `sabir/migrations-baseline`)
+
+Before: 102 migration files, 37 recorded as run, 65 never run (their changes were applied with `sqlupdates/*.sql`), plus 4 package migrations pending. 121 of the 158 tables had no migration at all. 24 migrations changed data (seeds, backfills, product expiry dates rewritten to month end); 25 had no "already exists" check. Running `php artisan migrate` would have failed part-way and rewritten data.
+
+Now:
+- `2026_12_04_000000_baseline_schema` creates every table exactly as live (`database/baseline/2026_12_04_schema.sql`, `CREATE TABLE IF NOT EXISTS` only). Empty database: builds the full schema. Existing database: no-op. `down()` refuses.
+- The 102 old files are in `database/migrations/archive/` (history, not loaded).
+- Five no-op files with the names of the Sanctum, Socialiter and Payku package migrations stop those packages' own migrations from running.
+- `tests/Unit/MigrationsAreSchemaOnlyTest`: any migration that writes rows or drops/truncates/renames anything fails the suite. Data changes stay in `sqlupdates/*.sql`.
+- Checked on a throwaway database: baseline run twice, schema identical to live (2,649 tables/columns/indexes/foreign keys), 0 rows.
+
+`migrate:status` on this database: 6 pending (baseline + 5 no-ops), all no-ops here. Running them only records them as run. The `migrations` table still has 37 rows for archived names (harmless).
