@@ -364,10 +364,7 @@ class RouteServiceProvider extends ServiceProvider
 
         // Sending an OTP costs an SMS: per IP, a few a minute and a cap per hour.
         RateLimiter::for('otp-send', function (Request $request) {
-            return [
-                Limit::perMinute(5)->by('otp-send-m:' . $request->ip()),
-                Limit::perHour(20)->by('otp-send-h:' . $request->ip()),
-            ];
+            return self::otpSendLimits($request);
         });
 
         // Checking an OTP / reset code: stop guessing 4–6 digit codes.
@@ -388,11 +385,40 @@ class RouteServiceProvider extends ServiceProvider
 
         // Registration wizard: each step is a request, some steps call Surepass.
         RateLimiter::for('registration', function (Request $request) {
-            return [
+            $limits = [
                 Limit::perMinute(60)->by('reg-m:' . $request->ip()),
                 Limit::perDay(600)->by('reg-d:' . $request->ip()),
             ];
+            // The wizard's OTP steps send or check codes: same budget as the OTP routes.
+            $step = (string) optional($request->route())->parameter('param');
+            if (in_array($step, ['verify-phone', 'verify-email'], true)) {
+                $limits = array_merge($limits, self::otpSendLimits($request));
+            } elseif (in_array($step, ['verify-phone-otp', 'verify-email-otp'], true)) {
+                $limits[] = Limit::perMinute(10)->by('otp-verify-m:' . $request->ip());
+                $limits[] = Limit::perHour(60)->by('otp-verify-h:' . $request->ip());
+            }
+            return $limits;
         });
+    }
+
+    /**
+     * Sending an OTP costs an SMS / email: per IP, and per destination number or
+     * address, so one phone can't be flooded from many IPs.
+     */
+    private static function otpSendLimits(Request $request): array
+    {
+        $limits = [
+            Limit::perMinute(5)->by('otp-send-m:' . $request->ip()),
+            Limit::perHour(20)->by('otp-send-h:' . $request->ip()),
+        ];
+        $to = preg_replace('/\D/', '', (string) $request->input('phone')) ?: strtolower(trim((string) $request->input('email')));
+        if ($to === '' && $request->route('phone')) {
+            $to = preg_replace('/\D/', '', (string) $request->route('phone'));
+        }
+        if ($to !== '') {
+            $limits[] = Limit::perHour(5)->by('otp-send-to:' . sha1($to));
+        }
+        return $limits;
     }
 
 }

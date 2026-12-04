@@ -14,7 +14,7 @@ class Nexmo implements SendSms {
             "api_secret" => $api_secret,
             "from" => env("NEXMO_SENDER_ID"),
             "text" => $text,
-            "to" => $to
+            "to" => preg_replace('/\D+/', '', (string) $to) // Vonage wants digits only, e.g. 919812345678
         ];
 
         $url = "https://rest.nexmo.com/sms/json";

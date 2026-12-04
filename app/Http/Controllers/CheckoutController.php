@@ -257,6 +257,21 @@ class CheckoutController extends Controller
         }
         $carts = Cart::where('user_id', $user->id)->active()->get();
 
+        // The page hides options that are off; the server has to refuse them too.
+        if ($refusal = $this->refusePaymentOption((string) $request->payment_option, $carts)) {
+            flash($refusal)->warning();
+            return redirect()->route('checkout');
+        }
+
+        if (($request->input('shipping_method') ?: 'courier') === 'courier') {
+            $carts->loadMissing('product');
+            if ($problem = $this->applyCourierQuote($request, $carts)) {
+                flash($problem)->warning();
+                return redirect()->route('checkout');
+            }
+            $carts = $carts->fresh();
+        }
+
 
         // Minumum order amount check
         if(get_setting('minimum_order_amount_check') == 1){
@@ -919,13 +934,27 @@ class CheckoutController extends Controller
         return view('frontend.partials.cart.cart_summary', compact('carts', 'proceed'))->render();
     }
 
-    /** Keep the courier quotes shown at checkout, keyed provider:carrier_id, for this session. */
+    /**
+     * Keep the courier quotes shown at checkout, keyed provider:carrier_id, for this
+     * session, with what each price depends on: the delivery pincode it was quoted
+     * for and the cart it was quoted for. A quote only counts for that pincode and cart.
+     */
     public static function rememberCourierQuotes(string $provider, $result): void
     {
         if ($result instanceof \Illuminate\Http\JsonResponse) {
             $result = $result->getData(true);
         }
         $rows = is_array($result) ? ($result['data'] ?? []) : [];
+
+        // Same rule as BuildsShipmentPackages::resolveRateContext.
+        $request = request();
+        $pin = $request->input('to_pincode');
+        if (!$pin && $request->filled('address_id')) {
+            $address = Address::find($request->input('address_id'));
+            $pin = $address->postal_code ?? null;
+        }
+        $context = ['pin' => self::normalisePin($pin), 'cart' => self::courierCartFingerprint()];
+
         $quotes = (array) session('courier_quotes', []);
         foreach ((array) $rows as $row) {
             $row = (array) $row;
@@ -934,18 +963,91 @@ class CheckoutController extends Controller
             if ($carrier === '' || !is_numeric($price)) {
                 continue;
             }
-            $name = strtolower((string) ($row['provider'] ?? $provider));
-            $quotes[$name . ':' . $carrier] = max(0.0, (float) $price);
+            $quote = ['price' => max(0.0, (float) $price)] + $context;
+            $quotes[strtolower((string) ($row['provider'] ?? $provider)) . ':' . $carrier] = $quote;
+            $quotes[strtolower($provider) . ':' . $carrier] = $quote;
         }
         session(['courier_quotes' => $quotes]);
     }
 
-    private static function quotedCourierCharge(string $provider, string $carrierId): ?float
+    /**
+     * The remembered quote for this provider and service, if it was made for this
+     * cart (and, when given, this delivery pincode). Null when there is none.
+     */
+    private static function quotedCourierCharge(string $provider, string $carrierId, $carts = null, $pin = null): ?float
     {
         $quotes = (array) session('courier_quotes', []);
-        $key = strtolower($provider) . ':' . $carrierId;
+        $quote = $quotes[strtolower($provider) . ':' . $carrierId] ?? null;
+        if (!is_array($quote)) {
+            return null;
+        }
+        if (($quote['cart'] ?? null) !== self::courierCartFingerprint($carts)) {
+            return null;
+        }
+        if ($pin !== null && ($quote['pin'] ?? '') !== self::normalisePin($pin)) {
+            return null;
+        }
 
-        return array_key_exists($key, $quotes) ? (float) $quotes[$key] : null;
+        return (float) $quote['price'];
+    }
+
+    /** What a courier quote depends on in the cart: its lines and quantities. */
+    public static function courierCartFingerprint($carts = null): string
+    {
+        if ($carts === null) {
+            $user = auth()->user();
+            $carts = $user
+                ? Cart::where('user_id', $user->id)->active()->get()
+                : Cart::where('temp_user_id', session('temp_user_id'))->active()->get();
+        }
+
+        return sha1(collect($carts)->map(function ($c) {
+            return $c['product_id'] . ':' . ($c['variation'] ?? '') . ':' . (int) $c['quantity'] . ':' . ((bool) ($c['is_scheme'] ?? false) ? 1 : 0);
+        })->sort()->implode('|'));
+    }
+
+    private static function normalisePin($pin): string
+    {
+        return preg_replace('/\D/', '', (string) $pin);
+    }
+
+    /**
+     * Courier orders: put the quoted charge for the posted service on the cart, the
+     * same way the checkout page does (first chargeable line of the owner, others 0).
+     * The quote must be for this cart and this delivery address, so a customer can't
+     * zero shipping (FOD button), quote a near pincode or a small cart, or quote one
+     * service and post another. Returns an error message, or null when done.
+     */
+    private function applyCourierQuote(Request $request, $carts): ?string
+    {
+        $chargeable = $carts->filter(function ($item) {
+            $product = $item->product;
+            return !(bool) ($item->is_scheme ?? false)
+                && !($product && ((bool) $product->digital || $product->shipping_type === 'free'));
+        });
+        if ($chargeable->isEmpty()) {
+            return null; // free shipping: nothing to charge
+        }
+
+        $slug = get_shipping_method_slug_by_id($request->input('shipping_method_id'));
+        $first = $carts->first(fn ($item) => !(bool) ($item->is_scheme ?? false));
+        $address = $first ? Address::where('user_id', $first->user_id)->find($first->address_id) : null;
+        $fee = $slug ? self::quotedCourierCharge($slug, (string) $request->input('courier_service'), $carts, $address->postal_code ?? '') : null;
+        if ($fee === null) {
+            return translate('Your cart or delivery address changed after the courier price was shown. Please choose the delivery service again.');
+        }
+
+        $charged = [];
+        foreach ($carts as $item) {
+            $isChargeable = $chargeable->contains('id', $item->id);
+            $item->shipping_cost = ($isChargeable && !isset($charged[$item->owner_id])) ? $fee : 0.0;
+            if ($isChargeable) {
+                $charged[$item->owner_id] = true;
+            }
+            $item->save();
+        }
+
+        return null;
     }
 
     public function updateDeliveryInfoByShipping(Request $request)
@@ -964,7 +1066,7 @@ class CheckoutController extends Controller
         $ownerId   = (int) $request->user_id;
         // The fee is the courier's quote from /shipment/rates for this session, never the
         // "charge" the browser posts (that let a customer set shipping to 0 or negative).
-        $fee       = self::quotedCourierCharge((string) $request->input('shipping_name'), (string) $request->input('carrier_id'));
+        $fee       = self::quotedCourierCharge((string) $request->input('shipping_name'), (string) $request->input('carrier_id'), $carts);
         if ($fee === null) {
             return response()->json(['message' => translate('Please choose the delivery service again.')], 422);
         }
@@ -1039,6 +1141,17 @@ class CheckoutController extends Controller
     public function orderRePayment(Request $request){
         // Only the customer's own order (ids are sequential).
         $order = Order::where('id', $request->order_id)->where('user_id', Auth::id())->firstOrFail();
+        // Nothing to pay on a paid or cancelled order, or one fully on credit (a ₹0
+        // "wallet payment" used to mark it paid and release the gift reward).
+        if ($order->payment_status == 'paid' || $order->delivery_status == 'cancelled' || CreditUse::amountDueNow($order) <= 0.009) {
+            flash(translate('There is nothing to pay on this order.'))->warning();
+            return back();
+        }
+        if ($request->payment_option == 'cash_on_delivery'
+            || ($refusal = $this->refusePaymentOption((string) $request->payment_option, collect()))) {
+            flash($refusal ?? translate('This payment method is not available.'))->warning();
+            return back();
+        }
         if($order != null){
             $request->session()->put('payment_type', 'order_re_payment');
             $data['order_id'] = $order->id;
@@ -1080,6 +1193,12 @@ class CheckoutController extends Controller
     public function orderRePaymentDone($payment_data, $payment_details = null)
     {
         $order = Order::findOrFail($payment_data['order_id']);
+        if ($order->payment_status == 'paid') {
+            // A second success for the same order (two tabs, a replay): record nothing twice.
+            \Illuminate\Support\Facades\Log::warning('Re-payment for an order that is already paid', ['order_id' => $order->id]);
+            flash(translate('This order is already paid.'))->info();
+            return redirect()->route('purchase_history.details', encrypt($order->id));
+        }
         $order->payment_status = 'paid';
         $order->payment_details = $payment_details;
         $order->payment_type = $payment_data['payment_method'];
@@ -1099,5 +1218,29 @@ class CheckoutController extends Controller
 
         flash(translate('Payment done.'))->success();
         return redirect()->route('purchase_history.details', encrypt($order->id));
+    }
+
+    /**
+     * Why this payment option can't be used now, or null when it can. Mirrors what
+     * the checkout page offers: wallet only with the wallet system on; cash on
+     * delivery only when it is on and every product in the cart allows it.
+     */
+    private function refusePaymentOption(string $option, $carts): ?string
+    {
+        if ($option === 'wallet' && get_setting('wallet_system') != 1) {
+            return translate('Wallet payment is not available.');
+        }
+        if ($option === 'cash_on_delivery') {
+            if (get_setting('cash_payment') != 1) {
+                return translate('Cash on delivery is not available.');
+            }
+            foreach ($carts as $cartItem) {
+                $product = Product::find($cartItem['product_id']);
+                if (!$product || $product->digital == 1 || $product->cash_on_delivery == 0) {
+                    return translate('Cash on delivery is not available for every item in your cart.');
+                }
+            }
+        }
+        return null;
     }
 }

@@ -440,6 +440,11 @@ Route::get('/shipment/rates', function (Request $request) {
         return response()->json(['success' => false, 'data' => [], 'message' => 'Provider not available'], 404);
     }
 
+    // The parcel is always built from the cart: a posted "package" let a customer
+    // quote a tiny parcel and be charged that price for a heavy order.
+    $request->query->remove('package');
+    $request->request->remove('package');
+
     // Hand the SAME Request to the provider controller (no order on checkout)
     // ShipwayController::rates($request) will read address_id/to_pincode and build package from cart.
     $result = app($class)->rates($request);

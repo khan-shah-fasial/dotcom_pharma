@@ -786,6 +786,12 @@
                 $('#cart_summary').html(html);
                 stepCompletionDeliveryInfo();
                 $('.aiz-refresh').removeClass('active');
+            }).fail(function (xhr) {
+                // The quote expired or the cart changed: say so, and make the customer pick again.
+                $('.aiz-refresh').removeClass('active');
+                el.checked = false;
+                var msg = (xhr.responseJSON && xhr.responseJSON.message) || '{{ translate('Please choose the delivery service again.') }}';
+                AIZ.plugins.notify('warning', msg);
             });
             AIZ.plugins.bootstrapSelect("refresh");
         }

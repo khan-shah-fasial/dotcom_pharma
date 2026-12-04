@@ -16,7 +16,8 @@
         'key' => $key,
         'salt' => $salt,
         'txnid' => strtoupper(substr(md5(uniqid(rand(), true)), 0, 20)), // Unique Transaction ID
-        'amount' => number_format(\App\Models\Order::findOrFail(Session::get('payment_data')['order_id'])->grand_total, 2, '.', ''),
+        // Only what is due now: credit applied to the order is not charged again.
+        'amount' => number_format(\App\Models\CreditUse::amountDueNow(\App\Models\Order::findOrFail(Session::get('payment_data')['order_id'])), 2, '.', ''),
         'productinfo' => "Order-" . rand(10000, 99999),
         'firstname' => auth()->user()->name,
         'email' => auth()->user()->email,

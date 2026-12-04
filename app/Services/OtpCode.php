@@ -41,8 +41,10 @@ class OtpCode
             return true;
         }
 
-        $to = preg_replace('/\D+/', '', (string) $phone);
-        if (strlen($to) < 10) {
+        // Same format as every other SMS (SmsUtility): "+9198…", dashes removed. Each
+        // provider class was written for it (Fast2sms strips "+91", Twilio needs "+").
+        $to = str_replace(['-', ' '], '', (string) $phone);
+        if (strlen(preg_replace('/\D+/', '', $to)) < 10) {
             return false;
         }
 
@@ -53,13 +55,37 @@ class OtpCode
                 return false;
             }
             $body = str_replace(['[[code]]', '[[site_name]]'], [$code, (string) env('APP_NAME')], (string) $template->sms_body);
-            (new SendSmsService())->sendSMS($to, env('APP_NAME'), $body, $template->template_id);
+            $result = (new SendSmsService())->sendSMS($to, env('APP_NAME'), $body, $template->template_id);
 
-            return true;
+            return self::providerAccepted($result, $phone);
         } catch (\Throwable $e) {
             Log::error('OTP SMS failed', ['phone' => self::mask($phone), 'error' => $e->getMessage()]);
             return false;
         }
+    }
+
+    /**
+     * Whether the SMS provider took the message. Providers return different things:
+     * false on a failed call; Nexmo/Vonage a JSON body whose messages[].status is "0"
+     * when accepted. Anything else (several providers return nothing) counts as sent.
+     */
+    private static function providerAccepted($result, ?string $phone): bool
+    {
+        if ($result === false) {
+            Log::error('OTP SMS: provider call failed', ['phone' => self::mask($phone)]);
+            return false;
+        }
+        if (is_string($result) && ($json = json_decode($result, true)) && isset($json['messages'][0]['status'])) {
+            if ((string) $json['messages'][0]['status'] !== '0') {
+                Log::error('OTP SMS rejected by provider', [
+                    'phone' => self::mask($phone),
+                    'status' => $json['messages'][0]['status'],
+                    'error' => $json['messages'][0]['error-text'] ?? null,
+                ]);
+                return false;
+            }
+        }
+        return true;
     }
 
     public static function sendEmail(?string $email, string $code): bool

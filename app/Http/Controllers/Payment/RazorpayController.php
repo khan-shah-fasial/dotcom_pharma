@@ -31,21 +31,21 @@ class RazorpayController extends Controller
             if ($paymentType == 'cart_payment') {
 
                 $combined_order = CombinedOrder::findOrFail(Session::get('combined_order_id'));
-                $res = $api->order->create(array('receipt' => '123', 'amount' => round(\App\Models\CreditUse::amountDueNow($combined_order)) * 100, 'currency' => 'INR', 'notes' => array('key1' => 'value3', 'key2' => 'value2')));
+                $res = $api->order->create(array('receipt' => '123', 'amount' => (int) round(\App\Models\CreditUse::amountDueNow($combined_order) * 100), 'currency' => 'INR', 'notes' => array('key1' => 'value3', 'key2' => 'value2')));
 
                 $this->remember($res, $paymentType, $paymentData, $combined_order->id);
 
                 return view('frontend.razor_wallet.order_payment_Razorpay', compact('combined_order', 'res'));
             } elseif ($paymentType == 'order_re_payment') {
                 $order = Order::findOrFail($paymentData['order_id']);
-                $res = $api->order->create(array('receipt' => '123', 'amount' => $order->amount * 100, 'currency' => 'INR', 'notes' => array('key1' => 'value3', 'key2' => 'value2')));
+                $res = $api->order->create(array('receipt' => '123', 'amount' => (int) round(\App\Models\CreditUse::amountDueNow($order) * 100), 'currency' => 'INR', 'notes' => array('key1' => 'value3', 'key2' => 'value2')));
 
                 $this->remember($res, $paymentType, $paymentData);
 
                 return view('frontend.razor_wallet.order_re_payment_Razorpay', compact('res'));
             } elseif ($paymentType == 'wallet_payment') {
 
-                $res = $api->order->create(array('receipt' => '123', 'amount' => $paymentData['amount'] * 100, 'currency' => 'INR', 'notes' => array('key1' => 'value3', 'key2' => 'value2')));
+                $res = $api->order->create(array('receipt' => '123', 'amount' => (int) round($paymentData['amount'] * 100), 'currency' => 'INR', 'notes' => array('key1' => 'value3', 'key2' => 'value2')));
                 $this->remember($res, $paymentType, $paymentData);
                 return view('frontend.razor_wallet.wallet_payment_Razorpay', compact('res'));
             } elseif ($paymentType == 'customer_package_payment') {

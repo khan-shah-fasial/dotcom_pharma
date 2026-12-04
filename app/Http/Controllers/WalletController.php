@@ -13,6 +13,7 @@ class WalletController extends Controller
     {
         // Staff Permission Check
         $this->middleware(['permission:view_all_offline_wallet_recharges'])->only('offline_recharge_request');
+        $this->middleware(['permission:view_all_offline_wallet_recharges'])->only('updateApproved');
     }
 
     public function index()
@@ -23,7 +24,8 @@ class WalletController extends Controller
 
     public function recharge(Request $request)
     {
-        $data['amount'] = $request->amount;
+        $request->validate(['amount' => 'required|numeric|min:1|max:10000000']);
+        $data['amount'] = round((float) $request->amount, 2);
         $data['payment_method'] = $request->payment_option;
 
         $request->session()->put('payment_type', 'wallet_payment');
@@ -91,6 +93,10 @@ class WalletController extends Controller
     public function updateApproved(Request $request)
     {
         $wallet = Wallet::findOrFail($request->id);
+        // Only a real change moves money: approving twice used to credit twice.
+        if ((int) $wallet->approval === (int) $request->status) {
+            return 1;
+        }
         $wallet->approval = $request->status;
         if ($request->status == 1) {
             $user = $wallet->user;

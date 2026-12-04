@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Utility\EmailUtility;
 use Artisan;
 use Auth;
+use Illuminate\Support\Facades\DB;
 
 class RefundRequestController extends Controller
 {
@@ -22,7 +23,8 @@ class RefundRequestController extends Controller
         $this->middleware(['permission:view_refund_requests'])->only('admin_index');
         $this->middleware(['permission:view_approved_refund_requests'])->only('paid_index');
         $this->middleware(['permission:view_rejected_refund_requests'])->only('rejected_index');
-        $this->middleware(['permission:refund_request_configuration'])->only('refund_config');
+        $this->middleware(['permission:refund_request_configuration'])->only('refund_config', 'refund_time_update', 'refund_sticker_update');
+        $this->middleware(['permission:accept_refund_request'])->only('refund_pay');
     }
 
     /**
@@ -35,7 +37,12 @@ class RefundRequestController extends Controller
     public function request_store(Request $request, $id)
     {
         $user = auth()->user();
-        $order_detail = OrderDetail::where('id', $id)->first();
+        $order_detail = $this->refundableLine($id);
+        if (!$order_detail) {
+            flash(translate('This item cannot be refunded.'))->error();
+            return redirect()->route('purchase_history.index');
+        }
+        $request->validate(['reason' => 'required|string|max:2000']);
         $refund = new RefundRequest;
         $refund->user_id = $user->id;
         $refund->order_id = $order_detail->order_id;
@@ -184,7 +191,7 @@ class RefundRequestController extends Controller
     public function request_approval_vendor(Request $request)
     {
         $authUser = auth()->user();
-        $refund = RefundRequest::findOrFail($request->el);
+        $refund = RefundRequest::where('seller_id', $authUser->id)->where('refund_status', 0)->findOrFail($request->el);
         $refund->seller_approval = 1;
 
         if ($refund->save()) {
@@ -205,14 +212,29 @@ class RefundRequestController extends Controller
      */
     public function refund_pay(Request $request)
     {
+        // Pay each refund once: lock the row and claim it before any money moves.
+        $claimed = DB::transaction(function () use ($request) {
+            $row = RefundRequest::whereKey($request->refund_id)->lockForUpdate()->first();
+            if (!$row || $row->refund_status != 0) {
+                return false;
+            }
+            $row->refund_status = 1;
+            $row->admin_approval = 1;
+            $row->save();
+            return true;
+        });
+        if (!$claimed) {
+            flash(translate('This refund has already been handled.'))->warning();
+            return back();
+        }
         $refund = RefundRequest::findOrFail($request->refund_id);
 
         if ($refund->seller_approval == 1) {
             $seller = Shop::where('user_id', $refund->seller_id)->first();
             if ($seller != null) {
                 $seller->admin_to_pay -= $refund->refund_amount;
+                $seller->save();
             }
-            $seller->save();
         }
 
         $refund_amount = $refund->refund_amount;
@@ -240,9 +262,7 @@ class RefundRequestController extends Controller
         $wallet->payment_details = 'Product Money Refund';
         $wallet->save();
 
-        $user = User::findOrFail($refund->user_id);
-        $user->balance += $refund_amount;
-        $user->save();
+        User::whereKey($refund->user_id)->increment('balance', $refund_amount);
         if (Auth::user()->user_type == 'admin' || Auth::user()->user_type == 'staff') {
             $refund->admin_approval = 1;
             $refund->refund_status = 1;
@@ -273,7 +293,14 @@ class RefundRequestController extends Controller
 
     public function reject_refund_request(Request $request){
         $authUserType = auth()->user()->user_type;
-        $refund = RefundRequest::findOrFail($request->refund_id);
+        $refund = RefundRequest::where('refund_status', 0)->findOrFail($request->refund_id);
+        if ($authUserType == 'admin' ||  $authUserType == 'staff') {
+            if (!auth()->user()->can('reject_refund_request')) {
+                abort(403);
+            }
+        } elseif ($refund->seller_id != auth()->id()) {
+            abort(404);
+        }
         if ($authUserType == 'admin' ||  $authUserType == 'staff') {
             $refund->admin_approval = 2;
             $refund->refund_status  = 2;
@@ -318,8 +345,8 @@ class RefundRequestController extends Controller
      */
     public function refund_request_send_page($id)
     {
-        $order_detail = OrderDetail::findOrFail($id);
-        if ($order_detail->product != null && $order_detail->product->refundable == 1) {
+        $order_detail = $this->refundableLine($id);
+        if ($order_detail) {
             return view('refund_request.frontend.refund_request.create', compact('order_detail'));
         }
         else {
@@ -336,7 +363,7 @@ class RefundRequestController extends Controller
     //Shows the refund reason
     public function reason_view($id)
     {
-        $refund = RefundRequest::findOrFail($id);
+        $refund = $this->visibleRefund($id);
         if (Auth::user()->user_type == 'admin' || Auth::user()->user_type == 'staff') {
             if ($refund->orderDetail != null) {
                 $refund->admin_seen = 1;
@@ -351,8 +378,45 @@ class RefundRequestController extends Controller
 
     public function reject_reason_view($id)
     {
-        $refund = RefundRequest::findOrFail($id);
-        return $refund->reject_reason;
+        $refund = $this->visibleRefund($id);
+        return e($refund->reject_reason);
     }
 
+
+    /**
+     * The signed-in customer's own order line, if it can be refunded now: paid,
+     * delivered, refundable product, inside the refund window, no request yet.
+     * Same rule as the "Send" button on the order details page.
+     */
+    private function refundableLine($id): ?OrderDetail
+    {
+        $line = OrderDetail::with('order', 'product', 'refund_request')->find($id);
+        if (!$line || !$line->order || (int) $line->order->user_id !== (int) auth()->id()) {
+            return null;
+        }
+        $lastDay = $line->created_at->copy()->addDays((int) get_setting('refund_request_time'));
+        $ok = $line->product && $line->product->refundable != 0
+            && $line->refund_request === null
+            && $line->payment_status == 'paid'
+            && $line->delivery_status == 'delivered'
+            && now() <= $lastDay;
+        return $ok ? $line : null;
+    }
+
+    /** Staff with refund access see any request; a seller their own; a customer theirs. */
+    private function visibleRefund($id): RefundRequest
+    {
+        $user = auth()->user();
+        $refund = RefundRequest::findOrFail($id);
+        if (in_array($user->user_type, ['admin', 'staff'])) {
+            if (!$user->canany(['view_refund_requests', 'view_approved_refund_requests', 'view_rejected_refund_requests'])) {
+                abort(403);
+            }
+            return $refund;
+        }
+        if ($user->user_type == 'seller' ? $refund->seller_id == $user->id : $refund->user_id == $user->id) {
+            return $refund;
+        }
+        abort(404);
+    }
 }

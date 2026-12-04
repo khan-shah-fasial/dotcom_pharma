@@ -165,7 +165,8 @@ class OTPVerificationController extends Controller
     }
 
     public function handleOtpSending($phone){
-        $user = User::where('phone', $phone)->first();
+        // Customers and sellers only: staff and the owner sign in with their password.
+        $user = User::where('phone', $phone)->whereNotIn('user_type', ['admin', 'staff'])->first();
         if ($user != null) {
             
             if($user->otp_code != null && $user->otp_sent_time != null){
@@ -206,10 +207,25 @@ class OTPVerificationController extends Controller
     
     public function validateOtpCode(Request $request){
         // Empty phone/code would become whereNull() and match users with no OTP.
+        // Five wrong codes for a phone number void its code (the IP limit alone can be
+        // spread over many addresses).
+        $triesKey = 'otp_login_tries:' . sha1((string) $request->phone);
+        if (filled($request->phone) && \Illuminate\Support\Facades\Cache::get($triesKey, 0) >= 5) {
+            User::wherePhone($request->phone)->update(['otp_code' => null, 'otp_sent_time' => null]);
+            \Illuminate\Support\Facades\Cache::forget($triesKey);
+            flash(translate('Too many wrong codes. Please request a new OTP.'))->error();
+            return back();
+        }
+
         $user = (filled($request->phone) && preg_match('/^\d{6}$/', (string) $request->otp_code))
-            ? User::wherePhone($request->phone)->whereOtpCode($request->otp_code)->first()
+            ? User::wherePhone($request->phone)->whereOtpCode($request->otp_code)
+                ->whereNotIn('user_type', ['admin', 'staff'])->first()
             : null;
+        if ($user == null && filled($request->phone)) {
+            \Illuminate\Support\Facades\Cache::put($triesKey, \Illuminate\Support\Facades\Cache::get($triesKey, 0) + 1, now()->addMinutes(15));
+        }
         if($user != null){
+            \Illuminate\Support\Facades\Cache::forget($triesKey);
 
             $otpValidityDuration  = 300;
             $elapsedTime = strtotime(date("Y-m-d H:i:s")) -  strtotime($user->otp_sent_time);
@@ -226,14 +242,11 @@ class OTPVerificationController extends Controller
             auth()->login($user, true);
             flash("Logged in successfully")->success();
             
-            // Redirect based on user type
-            if (isAdmin()) {
-                return redirect()->route('admin.dashboard');
-            }
-            
-            // Prefer URL passed in request (hidden input in popup form) but skip login page itself
-            if ($request->has('redirect_url') 
-                && filter_var($request->redirect_url, FILTER_VALIDATE_URL) 
+            // Prefer URL passed in request (hidden input in popup form) but skip login page
+            // itself, and only to this site (no redirect to another domain after login).
+            if ($request->has('redirect_url')
+                && filter_var($request->redirect_url, FILTER_VALIDATE_URL)
+                && parse_url($request->redirect_url, PHP_URL_HOST) === $request->getHost()
                 && !str_contains($request->redirect_url, route('user.login'))
                 && !str_contains($request->redirect_url, route('otp-verification-page'))) 
             {

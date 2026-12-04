@@ -138,10 +138,10 @@ Note for staff roles: a staff member with only `smtp_settings` / `social_media_l
 | # | What | Severity |
 |---|---|---|
 | P1 | Deactivated staff (`staff.status = 0`) can still sign in and use the panel. | Medium |
-| P2 | Refund requests on any order line (R8 gap above); no paid/delivered/window/duplicate checks. | High |
-| P3 | PayU charges `grand_total` even when credit covers part; wallet payment has no lock (parallel double spend); unpaid "wallet" orders created when balance is short; COD accepted when off; re-payment of cancelled/paid orders. | High |
-| P4 | Courier quote not tied to pincode/cart; `setFodShipping` zeroes shipping; 422 on a missing quote is ignored by the checkout JS. | High |
-| P5 | Staff OTP login via `/send-otp`; registration OTPs skip the `otp-send` limiter; OTP phone number format differs from other SMS (test with the live provider). | High |
+| P2 | Refund requests on any order line (R8 gap above); no paid/delivered/window/duplicate checks. | ✅ Round 4 (U1) |
+| P3 | PayU charges `grand_total` even when credit covers part; wallet payment has no lock (parallel double spend); unpaid "wallet" orders created when balance is short; COD accepted when off; re-payment of cancelled/paid orders. | ✅ Round 4 (U2–U5) |
+| P4 | Courier quote not tied to pincode/cart; `setFodShipping` zeroes shipping; 422 on a missing quote is ignored by the checkout JS. | ✅ Round 4 (U6) |
+| P5 | Staff OTP login via `/send-otp`; registration OTPs skip the `otp-send` limiter; OTP phone number format differs from other SMS (test with the live provider). | ✅ Round 4 (U7–U8); still send one real OTP before go-live |
 | P6 | Batch Master COA/biowaste upload unvalidated, stored under `public/` (now blocked from running by the htaccess, still serves `.html`). Staff-side KYC uploads keep client names/extensions. | High |
 | P7 | Second vendor phone-home: `AdminController:70`, `HomeController:825`, `ShopController:109`, `LanguageController:114`, `ProductService:172`, `auth/login.blade.php:8` mail the server name to the vendor every 30 days, and crash those pages if `public/assets` isn't writable. | 👤 Decide (with O1) |
 | P8 | Scheduler: add `* * * * * php artisan schedule:run` to the server cron (credit reminders, courier tracking). | 🖥️ |
@@ -150,4 +150,25 @@ Note for staff roles: a staff member with only `smtp_settings` / `social_media_l
 | P11 | Other admin controllers still guard only their GET pages (the CMS pattern); round 3 covered the ones that lead to takeover. `OrderController::update_payment_status`, `update_delivery_status`, `bulk_order_status`, `orderBulkExport` are next. | Medium |
 
 Tests: `tests/Unit/GoLiveRound3UnitTest.php` (passes, no DB), `tests/Feature/GoLiveRound3Test.php` (needs MySQL; not run yet, see the commit message).
+
+---
+
+# Round 4 (2026-12-04, branch `sabir/go-live-round4`, from `sabir/all-features`)
+
+## 11. Fixed in round 4
+
+| # | Problem | Status |
+|---|---|---|
+| U1 | **Refunds**: any customer could request a refund on any order line (money to the requester); no paid/delivered/refundable/window/duplicate checks; `refund_pay` could pay the same refund again; seller approve/reject and the reason pages took any refund; admin pay/reject/config had no permission check. | ✅ Own line only, same rule as the "Send" button (paid, delivered, refundable, within `refund_request_time` days, no request yet). Pay claims the row under a lock, once; needs `accept_refund_request` (reject: `reject_refund_request`). Sellers act on their own refunds only |
+| U2 | **PayU charged `grand_total`** when credit already covered part (customer paid in full and still owed the credit). | ✅ PayU cart and re-payment charge `CreditUse::amountDueNow` (as Razorpay and the wallet already did) |
+| U3 | **Wallet double spend**: balance read, then written, with no lock; two checkouts at once both paid from it. Short balance left an unpaid "wallet" order and a blank page. Offline wallet recharge approval credited again on every approve; top-up amount unchecked. | ✅ One conditional `UPDATE … WHERE balance >= amount`; short balance says so and leaves the order unpaid to pay another way. Approval only moves money on a real change, needs `view_all_offline_wallet_recharges`; top-up 1 … 1 crore |
+| U4 | **Options that are off were accepted**: cash on delivery with COD off or for a product without COD; wallet with the wallet system off. | ✅ Refused before the order is created (same rule as the page) |
+| U5 | **Re-payment** of paid, cancelled or fully-credit orders (₹0 wallet "payment" marked it paid and released the gift reward); a second success callback recorded twice. Razorpay re-payment sent `$order->amount` (no such field: ₹0) and cart payments were rounded to whole rupees. | ✅ Refused unless something is due; already-paid is a no-op; Razorpay charges the exact due amount in paise |
+| U6 | **Courier charge** (R5 gap): the quote was kept per carrier only, so a customer could quote a near pincode, a small cart or a posted `package`, use the FOD button to zero shipping, or quote one service and post another. | ✅ Quotes remember the pincode and cart they were made for; `/shipment/rates` always weighs the real cart; at checkout the posted service's quote is put on the cart, and refused if the cart or delivery address changed. The checkout page now shows the message instead of spinning |
+| U7 | **OTP**: staff and the owner could sign in by OTP through `/send-otp` → `validate-otp-code`; no per-number limit on wrong codes; post-login `redirect_url` could point to another site. | ✅ Customers and sellers only; 5 wrong codes per number void the code; redirect stays on this site |
+| U8 | **OTP SMS**: registration's `verify-phone` / `verify-email` skipped the `otp-send` limiter; one number could be flooded from many IPs; OTPs went out as `9198…` while every other SMS sends `+9198…` (Fast2SMS expects that); a rejected SMS still said "OTP sent". | ✅ Registration OTP steps share the OTP limits, plus 5 per hour per destination; same number format as other SMS (Nexmo/Vonage gets digits only); a Vonage rejection or failed call is reported as not sent |
+
+Tests: `tests/Feature/GoLiveRound4Test.php` (9 tests). Full suite: 194 tests, 0 failures, 1 skipped.
+
+Not covered by tests (need real gateways): a live PayU and Razorpay payment with credit applied, a courier quote → order → AWB booking, and one real OTP SMS through the active provider (Nexmo). Do these on staging before go-live.
 
