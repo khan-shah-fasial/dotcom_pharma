@@ -187,3 +187,5 @@ Now:
 - Checked on a throwaway database: baseline run twice, schema identical to live (2,649 tables/columns/indexes/foreign keys), 0 rows.
 
 `migrate:status` on this database: 6 pending (baseline + 5 no-ops), all no-ops here. Running them only records them as run. The `migrations` table still has 37 rows for archived names (harmless).
+
+Destructive Artisan commands are blocked (branch `sabir/block-destructive-commands`): `migrate:fresh`, `migrate:refresh`, `migrate:reset` and `db:wipe` are replaced by app commands of the same name (`app/Console/Commands/Protect/`) that print an error and exit 1, whatever options are passed. Laravel 10 has no built-in switch for this. Tested against a throwaway database (a row survived all four); `tests/Feature/DestructiveCommandsAreBlockedTest` keeps it that way. `migrate` and `migrate:rollback` still work (rollback of the baseline is refused by the baseline itself).
