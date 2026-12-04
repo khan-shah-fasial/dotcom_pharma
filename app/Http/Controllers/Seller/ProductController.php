@@ -171,6 +171,7 @@ class ProductController extends Controller
 
     public function update(ProductRequest $request, Product $product)
     {
+        $this->ownProduct($product->id);
         $request->merge(['lang' => fallback_lang($request->input('lang'))]);
 
         //Product
@@ -266,7 +267,7 @@ class ProductController extends Controller
 
     public function sku_combination_edit(Request $request)
     {
-        $product = Product::findOrFail($request->id);
+        $product = $this->ownProduct($request->id);
 
         $options = array();
         if ($request->has('colors_active') && $request->has('colors') && count($request->colors) > 0) {
@@ -309,7 +310,7 @@ class ProductController extends Controller
 
     public function updatePublished(Request $request)
     {
-        $product = Product::findOrFail($request->id);
+        $product = $this->ownProduct($request->id);
         $product->published = $request->status;
         if (addon_is_activated('seller_subscription') && $request->status == 1) {
             $shop = $product->user->shop;
@@ -323,7 +324,7 @@ class ProductController extends Controller
 
     public function updateFeatured(Request $request)
     {
-        $product = Product::findOrFail($request->id);
+        $product = $this->ownProduct($request->id);
         $product->seller_featured = $request->status;
         if ($product->save()) {
             Artisan::call('view:clear');
@@ -440,5 +441,11 @@ class ProductController extends Controller
     {   
         $response = $this->productService->setCategoryWiseDiscount($request->except(['_token']));
         return $response;
+    }
+
+    /** The signed-in seller's own product, or 404 (these handlers used to take any product). */
+    private function ownProduct($id): Product
+    {
+        return Product::where('user_id', Auth::id())->findOrFail($id);
     }
 }

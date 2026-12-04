@@ -246,7 +246,7 @@ class ContactController extends Controller
         $array['name'] = $request->name;
         $array['email'] = $request->email;
         $array['phone'] = $phone;
-        $array['content'] = str_replace("\n", "<br>", $request->content);
+        $array['content'] = nl2br(e((string) $request->content));
         $array['subject'] = translate('Query Contact');
         $array['from'] = $request->email;
 
@@ -557,7 +557,7 @@ class ContactController extends Controller
         $array['url'] = $request->current_url;
         $array['product_img'] = $product_img;
         // $array['pincode_data'] = json_encode($pincode_data, JSON_UNESCAPED_UNICODE);
-        $array['content'] = str_replace("\n", "<br>", $request->content);
+        $array['content'] = nl2br(e((string) $request->content));
         $array['subject'] = translate('Product Enquiry') .' - '. env('APP_NAME');
         $array['from'] = $request->email;
 

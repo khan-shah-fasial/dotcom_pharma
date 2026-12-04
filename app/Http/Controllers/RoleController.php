@@ -17,6 +17,10 @@ class RoleController extends Controller
         $this->middleware(['permission:add_staff_role'])->only('create');
         $this->middleware(['permission:edit_staff_role'])->only('edit');
         $this->middleware(['permission:delete_staff_role'])->only('destroy');
+        // The handlers that save, not just the form pages.
+        $this->middleware(['permission:add_staff_role'])->only('store');
+        $this->middleware(['permission:edit_staff_role'])->only('update');
+        $this->middleware('super_admin')->only('add_permission', 'create_admin_permissions');
     }
 
     /**
@@ -51,7 +55,9 @@ class RoleController extends Controller
      */
     public function store(Request $request)
     {
-        // dd($request->permissions);
+        $request->validate(['name' => 'required|string|max:255']);
+        $this->guardRoleChange(null, $request);
+
         $role = Role::create(['name' => $request->name]);
         $role->givePermissionTo($request->permissions);
 
@@ -97,6 +103,7 @@ class RoleController extends Controller
     public function update(Request $request, $id)
     {
         $role = Role::findOrFail($id);
+        $this->guardRoleChange($role, $request);
         if ($request->lang == env("DEFAULT_LANGUAGE")) {
             $role->name = $request->name;
         }
@@ -126,6 +133,9 @@ class RoleController extends Controller
             return back();
         }
 
+        $role = Role::findOrFail($id);
+        $this->guardRoleChange($role, null);
+
         RoleTranslation::where('role_id', $id)->delete();
         Role::destroy($id);
         flash(translate('Role has been deleted successfully'))->success();
@@ -140,5 +150,31 @@ class RoleController extends Controller
 
     public function create_admin_permissions()
     {
+    }
+
+    /**
+     * A staff member who is not Super Admin may not touch the Super Admin
+     * role or a role they hold themselves, and may not grant a permission
+     * they do not have. Otherwise any role editor could raise their own access.
+     */
+    private function guardRoleChange(?Role $role, ?Request $request): void
+    {
+        $user = auth()->user();
+        if (\App\Http\Middleware\IsSuperAdmin::check($user)) {
+            return;
+        }
+
+        if ($role && ($role->id == 1 || $role->name === 'Super Admin' || $user->hasRole($role->name))) {
+            abort(403);
+        }
+        if ($request && trim((string) $request->name) === 'Super Admin') {
+            abort(403);
+        }
+
+        foreach ((array) optional($request)->permissions as $permission) {
+            if (!$user->hasPermissionTo($permission)) {
+                abort(403);
+            }
+        }
     }
 }

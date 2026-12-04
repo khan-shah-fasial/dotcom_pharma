@@ -18,13 +18,15 @@ ServerSignature Off
     RewriteRule (^|/)\. - [F,L]
 
     # Application code, dependencies, logs and data: never served directly
-    RewriteRule ^(app|bootstrap|config|database|resources|routes|storage|tests|vendor|node_modules|sqlupdates|tools|temp|tmp|demo|updates|\.agents|\.claude|\.cursor|\.kilo)(/|$) - [F,L]
+    RewriteRule ^(app|bootstrap|config|database|resources|routes|storage|tests|vendor|node_modules|sqlupdates|tools|temp|tmp|demo|deploy|updates|\.agents|\.claude|\.cursor|\.kilo)(/|$) - [F,L]
 
-    # Uploaded files are data, never code: no scripts run from public/uploads
-    RewriteRule ^public/uploads/.*\.(php\d?|phtml|phar|pl|py|cgi|sh)$ - [F,L,NC]
+    # public/ holds assets and uploaded files only (no PHP is shipped there):
+    # no script runs from anywhere under it, whatever folder it was written to.
+    RewriteRule ^public/.*\.(php\d?|phtml|phar|pl|py|cgi|sh)$ - [F,L,NC]
 
-    # Loose files at the top that aren't web pages
-    RewriteRule ^(artisan|server\.php|composer\.(json|lock)|package(-lock)?\.json|phpunit\.xml|webpack\.mix\.js|web\.config|error_log|_ide_helper\.php|Read me before update\.txt|.*\.(md|log|sql|sql\.gz|zip|bak|sh|lock|cache|postman_collection\.json))$ - [F,L]
+    # Loose files at the top that aren't web pages.
+    # Spaces must be escaped: an unescaped space makes Apache reject the whole file (500 on every URL).
+    RewriteRule ^(artisan|server\.php|tmp_schema_probe\.php|composer\.(json|lock)|package(-lock)?\.json|phpunit\.xml|webpack\.mix\.js|web\.config|error_log|_ide_helper\.php|Read\ me\ before\ update\.txt|software-testing-report.*\.html|.*\.(md|log|sql|sql\.gz|zip|bak|sh|lock|cache|postman_collection\.json))$ - [F,L]
 
     # Trailing slash redirect, then everything that isn't a real file goes to index.php
     RewriteCond %{REQUEST_FILENAME} !-d

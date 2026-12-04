@@ -83,13 +83,13 @@ F19 Batch Master vs sold lots · F23 Discount Master not applied anywhere · F20
 | # | Problem | Status |
 |---|---|---|
 | R1 | **Vendor backdoors.** `/translation-check/{x}` (and Stripe/Iyzico/nGenius helpers) signed the visitor in as the first admin when `activation.activeitzone.com` answered "bad". `/compare/details/{x}` dropped add-on tables for anyone. The Voguepay callback dumped the DB and **dropped every table** on a "bad" answer (URL hidden in base64). The exception handler routed `/customer-products/admin` errors into one of these. | ✅ All removed |
-| R2 | **OTP was always `123456`** and never sent: OTP login, registration (phone + email), phone change. Anyone knowing a phone number could sign in as that customer. | ✅ Random codes sent by SMS (admin OTP configuration, DLT template `phone_number_verification`) / email. Staging: `OTP_TEST_CODE`, ignored in production. Staff can't use OTP login |
+| R2 | **OTP was always `123456`** and never sent: OTP login, registration (phone + email), phone change. Anyone knowing a phone number could sign in as that customer. | ✅ Random codes sent by SMS (admin OTP configuration, DLT template `phone_number_verification`) / email. Staging: `OTP_TEST_CODE`, ignored in production. Staff can't use OTP login through `/login-via-otp`; the `/send-otp` → `validate-otp-code` flow still lets them (round 3, P5) |
 | R3 | `/email-change/callback?new_email_verificiation_code=&email=x` matched every user with no code (924 locally; the first is staff), changed their email and signed in as them. | ✅ Empty/short codes refused |
 | R4 | Password reset (email and phone): no code / empty code matched users with a NULL code; codes never expired and were never cleared; registration set `123456`. | ✅ `PasswordResetCode`: 6 digits, 30 min, one use, 5 tries |
 | R5 | Courier shipping charge was whatever the browser posted (0 or negative). | ✅ Charged from the quote `/shipment/rates` gave this session |
 | R6 | Storefront checkout accepted staff-only fields (invoice discounts/adjustments, staff names, PO/LR, order date, code prefix). | ✅ Dropped unless the order comes from Add Order |
 | R7 | PayU: a valid success callback could be replayed; each replay credited the wallet again. Webhook stored any post. | ✅ One use per PayU payment id; webhook keeps only hash-valid posts |
-| R8 | Order re-payment, refund request, refund reason: any order / order line by id. Refund money would go to the requester. | ✅ Owner only |
+| R8 | Order re-payment, refund request, refund reason: any order / order line by id. Refund money would go to the requester. | ⚠️ Re-payment only. `RefundRequestController` (`request_store`, `refund_request_send_page`, `reason_view`) was **not** changed and still takes any id; see round 3, open item P2 |
 | R9 | Order tracking showed any order (name, address, items) by sequential code. | ✅ Signed in: own orders; guest: order code + email/phone on the order; rate-limited |
 | R10 | Order details / re-order, addresses (customer + seller), cart lines, support-ticket reply/view, messages, conversations, document requests, customer listings, wishlist, notifications: any record by id. | ✅ Owner only (staff where they need it) |
 | R11 | Uploads: any signed-in user could download/preview/delete any file. | ✅ Owner or admin/staff |
@@ -108,3 +108,46 @@ F19 Batch Master vs sold lots · F23 Discount Master not applied anywhere · F20
 | O4 | C4 (dead add-on routes): not done; views reference ~40 of their route names, removing them could break pages. Harmless once `APP_DEBUG=false`. | Won't do now |
 | O5 | Profile: password change without the current password; `new-user-email` marks the email verified without checking it. Reviews: rating not capped, no purchase required. | ⏳ |
 | O6 | SMS template `phone_number_verification` must exist with a DLT-approved body containing `[[code]]`, and an OTP provider must be active in Admin › OTP Configuration, or OTP login/registration will say "could not send". | 👤 Check before go-live |
+
+---
+
+# Round 3 (2026-12-04, branch `sabir/go-live-round3`)
+
+Full review: `REVIEW_2026-12-04.md` (not committed; local file). This round fixes its critical items.
+
+## 9. Fixed in round 3
+
+| # | Problem | Status |
+|---|---|---|
+| T1 | **No account → admin.** `POST /shops` created and signed in a seller even with the vendor system off; `POST /seller/profile/update/{id}` set the password of any user id, the admin's included. | ✅ Sign-up 404 unless `vendor_system_activation` is on; seller profile updates the signed-in seller only. Admin-side `ProfileController::update` had the same hole (any staff → owner's email/password): own profile only |
+| T2 | **SQL injection in live search** (`POST /ajax-search`, public): the search text was pasted into `orderByRaw`. Same code in `SearchController` and the app API. | ✅ Bound parameters |
+| T3 | **Stored XSS into the staff panel**: contact form (public) and support tickets/replies were printed raw to staff and in the staff emails. | ✅ Contact text escaped (screen + mail); ticket HTML through `safe_rich_text()` (editor tags only, no attributes) |
+| T4 | **Any staff → Super Admin.** Permission checks were only on the form pages, not on `StaffController::store`, `RoleController::store/update/add_permission`. `admin` middleware lets every staff user in. | ✅ Save handlers need the same permission as their page. Only the owner / Super Admin may hand out Super Admin, edit a Super Admin's account, or grant a permission they don't hold; nobody else may edit their own role |
+| T5 | **Any staff → code on the server**: addon install, `/update`, app-translation import (stored the upload under `public/app-translations/` with a content-guessed extension, i.e. `.php`). | ✅ Addons and `/update` owner / Super Admin only (new `super_admin` middleware). Translation import reads the JSON in memory, stores nothing, needs `language_setup` |
+| T6 | **Any staff → `.env`**: `env_key_update`, `payment_method_update`, OTP credentials wrote any key; a newline in a value added lines (`APP_DEBUG`, `PAYMENT_GATEWAYS`, `MOBILE_API_ENABLED` …). | ✅ `App\Support\EnvFile`: only keys the settings pages own, one line per value. `env_key_update` (SMTP, social login, file system, cache) owner / Super Admin only; the others need their page's permission |
+| T7 | **Staff → owner via Customer edit** (`customers/update/{id}` took any user, then forgot-password). Also "log in as customer", ban, approval. | ✅ Customers only |
+| T8 | **Seller panel on anyone's records**: coupons, products (update, publish, feature, SKU), orders (view, status, payment status, export). | ✅ Own records only |
+| T9 | **Wallet refund on cancel** credited unpaid wallet orders and paid again on every repeated "cancelled" (admin, seller, service). | ✅ Paid wallet orders only, first cancel only |
+| T10 | Staff dashboard widgets: `interval_type` pasted into SQL. | ✅ DAY/WEEK/MONTH/YEAR/all only |
+| T11 | `deploy/root.htaccess` would 500 the whole site (unescaped spaces in a `RewriteRule`). | ✅ Fixed; checked with `httpd -t` (old: "bad flag delimiters", new: Syntax OK). Now also blocks scripts anywhere under `public/` (not just `public/uploads/`), `/deploy/`, `tmp_schema_probe.php`, the testing reports |
+
+Note for staff roles: a staff member with only `smtp_settings` / `social_media_logins` / `file_system_&_cache_configuration` can still open those pages but can no longer save them (owner / Super Admin only), because the same handler writes every `.env` key.
+
+## 10. Still open after round 3
+
+| # | What | Severity |
+|---|---|---|
+| P1 | Deactivated staff (`staff.status = 0`) can still sign in and use the panel. | Medium |
+| P2 | Refund requests on any order line (R8 gap above); no paid/delivered/window/duplicate checks. | High |
+| P3 | PayU charges `grand_total` even when credit covers part; wallet payment has no lock (parallel double spend); unpaid "wallet" orders created when balance is short; COD accepted when off; re-payment of cancelled/paid orders. | High |
+| P4 | Courier quote not tied to pincode/cart; `setFodShipping` zeroes shipping; 422 on a missing quote is ignored by the checkout JS. | High |
+| P5 | Staff OTP login via `/send-otp`; registration OTPs skip the `otp-send` limiter; OTP phone number format differs from other SMS (test with the live provider). | High |
+| P6 | Batch Master COA/biowaste upload unvalidated, stored under `public/` (now blocked from running by the htaccess, still serves `.html`). Staff-side KYC uploads keep client names/extensions. | High |
+| P7 | Second vendor phone-home: `AdminController:70`, `HomeController:825`, `ShopController:109`, `LanguageController:114`, `ProductService:172`, `auth/login.blade.php:8` mail the server name to the vendor every 30 days, and crash those pages if `public/assets` isn't writable. | 👤 Decide (with O1) |
+| P8 | Scheduler: add `* * * * * php artisan schedule:run` to the server cron (credit reminders, courier tracking). | 🖥️ |
+| P9 | Laravel 10.48.22 CVE-2024-52301 (`?--env=` with `register_argc_argv=On`) can switch off the production guards: upgrade (O3) or confirm `register_argc_argv=Off`. | High |
+| P10 | 58 state-changing GET routes (`…/destroy/…`, bans, approvals) + `same_site => null` hard-coded; `LOG_LEVEL` ignored (hard-coded `debug`). | Medium |
+| P11 | Other admin controllers still guard only their GET pages (the CMS pattern); round 3 covered the ones that lead to takeover. `OrderController::update_payment_status`, `update_delivery_status`, `bulk_order_status`, `orderBulkExport` are next. | Medium |
+
+Tests: `tests/Unit/GoLiveRound3UnitTest.php` (passes, no DB), `tests/Feature/GoLiveRound3Test.php` (needs MySQL; not run yet, see the commit message).
+

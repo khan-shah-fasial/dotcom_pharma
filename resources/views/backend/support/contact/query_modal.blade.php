@@ -67,7 +67,7 @@
             @if (!$isSupport)
                 <tr>
                     <td>{{ $isSupport ? translate('Notes') : translate('Query') }}</td>
-                    <td>{!! str_replace("\n", "<br>", $contact->content) !!}</td>
+                    <td>{!! nl2br(e($contact->content)) !!}</td>
                 </tr>
             @endif
 

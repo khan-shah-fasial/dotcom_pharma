@@ -25,6 +25,7 @@ class OrderDeliveryStatusService
 
     public function change(Order $order, string $status, ?User $actor = null): void
     {
+        $wasCancelled = $order->delivery_status == 'cancelled';
         $order->delivery_viewed = '0';
         $order->delivery_status = $status;
         $order->save();
@@ -38,7 +39,9 @@ class OrderDeliveryStatusService
             CreditUse::startOnDispatch($order);
         }
 
-        if ($status == 'cancelled' && $order->payment_type == 'wallet') {
+        // Refund to the wallet only for a paid wallet order, and only on the first cancel:
+        // it used to credit unpaid orders too, and again on every repeated "cancelled".
+        if ($status == 'cancelled' && !$wasCancelled && $order->payment_type == 'wallet' && $order->payment_status == 'paid') {
             $user = User::where('id', $order->user_id)->first();
             $user->balance += max(0, (float) $order->grand_total - $creditOnOrder);
             $user->save();

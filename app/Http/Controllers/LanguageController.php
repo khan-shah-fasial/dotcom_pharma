@@ -16,6 +16,7 @@ class LanguageController extends Controller
     public function __construct() {
         // Staff Permission Check
         $this->middleware(['permission:language_setup'])->only('index','create','edit','destroy');
+        $this->middleware(['permission:language_setup'])->only('store','update','key_value_store','update_status','update_rtl_status','importEnglishFile','showAppTranlsationView','storeAppTranlsation','exportARBFile');
     }
 
     private function clearLanguageCache($codes = [])
@@ -202,19 +203,25 @@ class LanguageController extends Controller
 
     //App-Translation
     public function importEnglishFile(Request $request){
-        $path = Storage::disk('local')->put('app-translations', $request->lang_file);
+        // Read the JSON in memory; never store the upload (it used to land in
+        // public/app-translations with an extension guessed from its content).
+        $request->validate(['lang_file' => 'required|file|max:2048']);
+        $contents = file_get_contents($request->file('lang_file')->getRealPath());
+        $keys = json_decode($contents, true);
 
-        $contents = file_get_contents(public_path($path));
-        
-        try {
-            foreach(json_decode($contents) as $key => $value){
-                AppTranslation::updateOrCreate(
-                    ['lang' => 'en', 'lang_key' => $key],
-                    ['lang_value' => $value]
-                );
+        if (!is_array($keys)) {
+            flash(translate('The file is not valid JSON.'))->error();
+            return back();
+        }
+
+        foreach ($keys as $key => $value) {
+            if (!is_scalar($value)) {
+                continue;
             }
-        } catch (\Throwable $th) {
-            //throw $th;
+            AppTranslation::updateOrCreate(
+                ['lang' => 'en', 'lang_key' => (string) $key],
+                ['lang_value' => (string) $value]
+            );
         }
 
         flash(translate('Translation keys has been imported successfully. Go to App Translation for more..'))->success();

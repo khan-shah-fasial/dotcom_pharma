@@ -1288,7 +1288,9 @@ class CustomerController extends Controller
      */
     public function update(Request $request, $id)
     {
-        $user = User::with('details')->findOrFail($id);
+        // Customers only: without the filter, staff could change the owner's or
+        // another staff member's email here and then reset their password.
+        $user = User::with('details')->where('user_type', 'customer')->findOrFail($id);
         $details = $user->details ?? new UserDetails(['user_id' => $user->id]);
         $typeOption = $request->input('type_option', $details->type_option ?? 'domestic');
 
@@ -1852,7 +1854,8 @@ class CustomerController extends Controller
 
     public function login($id)
     {
-        $user = User::findOrFail(decrypt($id));
+        // "Log in as customer" must never reach a staff or admin account.
+        $user = User::where('user_type', 'customer')->findOrFail(decrypt($id));
 
         auth()->login($user, true);
 
@@ -1860,7 +1863,7 @@ class CustomerController extends Controller
     }
 
     public function ban($id) {
-        $user = User::findOrFail(decrypt($id));
+        $user = User::where('user_type', 'customer')->findOrFail(decrypt($id));
 
         if($user->banned == 1) {
             $user->banned = 0;
@@ -1884,7 +1887,7 @@ class CustomerController extends Controller
     }
 
     public function approval(Request $request) {
-        $user = User::findOrFail($request->id);
+        $user = User::where('user_type', 'customer')->findOrFail($request->id);
 
         $approval = ($request->approval_status == 'approve') ? '1' : '0';
 

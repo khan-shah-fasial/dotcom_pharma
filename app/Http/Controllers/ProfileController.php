@@ -75,7 +75,16 @@ class ProfileController extends Controller
             return back();
         }
 
-        $user = User::findOrFail($id);
+        // Own profile only: the id in the URL used to pick any user, so any staff
+        // account could set the owner's email and password.
+        $user = auth()->user();
+        if ((int) $id !== (int) $user->id) {
+            abort(403);
+        }
+        $request->validate([
+            'name' => 'required|string|max:255',
+            'email' => ['required', 'email', 'max:255', \Illuminate\Validation\Rule::unique('users', 'email')->ignore($user->id)],
+        ]);
         $user->name = $request->name;
         $user->email = $request->email;
         if ($request->new_password != null && ($request->new_password == $request->confirm_password)) {

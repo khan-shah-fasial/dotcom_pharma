@@ -35,7 +35,12 @@ class ProfileController extends Controller
             return back();
         }
 
-        $user = User::findOrFail($id);
+        // Always the signed-in seller: the id in the URL used to pick any user,
+        // so a seller could set the admin's password.
+        $user = Auth::user();
+        if ((int) $id !== (int) $user->id) {
+            abort(403);
+        }
         $user->name = $request->name;
         $user->phone = $request->phone;
 

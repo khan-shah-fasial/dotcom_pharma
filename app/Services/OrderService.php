@@ -16,6 +16,7 @@ class OrderService{
     public function handle_delivery_status(Request $request)
     {
         $order = Order::findOrFail($request->order_id);
+        $wasCancelled = $order->delivery_status == 'cancelled';
         $order->delivery_viewed = '0';
         $order->delivery_status = $request->status;
         $order->save();
@@ -25,7 +26,9 @@ class OrderService{
                 ? (float) \App\Models\CreditUse::where('order_id', $order->id)->where('status', \App\Models\CreditUse::STATUS_RESERVED)->sum('amount')
                 : 0;
             \App\Models\CreditUse::releaseForOrder($order);
-            if ($order->payment_type == 'wallet') {
+            // Refund to the wallet only for a paid wallet order, and only on the first cancel:
+            // it used to credit unpaid orders too, and again on every repeated "cancelled".
+            if (!$wasCancelled && $order->payment_type == 'wallet' && $order->payment_status == 'paid') {
                 $user = User::where('id', $order->user_id)->first();
                 $user->balance += max(0, (float) $order->grand_total - $creditOnOrder);
                 $user->save();

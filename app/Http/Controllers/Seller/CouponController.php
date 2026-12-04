@@ -68,7 +68,7 @@ class CouponController extends Controller
      */
     public function edit($id)
     {
-        $coupon = Coupon::findOrFail(decrypt($id));
+        $coupon = $this->ownCoupon(decrypt($id));
         return view('seller.coupons.edit', compact('coupon'));
     }
 
@@ -81,6 +81,7 @@ class CouponController extends Controller
      */
     public function update(CouponRequest $request, Coupon $coupon)
     {
+        $this->ownCoupon($coupon->id);
         $coupon->update($request->validated());
         
         flash(translate('Coupon has been updated successfully'))->success();
@@ -95,7 +96,7 @@ class CouponController extends Controller
      */
     public function destroy($id)
     {
-        Coupon::destroy($id);
+        $this->ownCoupon($id)->delete();
         flash(translate('Coupon has been deleted successfully'))->success();
         return redirect()->route('seller.coupon.index');
     }
@@ -122,5 +123,11 @@ class CouponController extends Controller
             $coupon = Coupon::findOrFail($request->id);
             return view('partials.coupons.cart_base_coupon_edit',compact('coupon'));
         }
+    }
+
+    /** The signed-in seller's own coupon, or 404 (it used to take any coupon, the store's included). */
+    private function ownCoupon($id): Coupon
+    {
+        return Coupon::where('user_id', \Illuminate\Support\Facades\Auth::id())->findOrFail($id);
     }
 }

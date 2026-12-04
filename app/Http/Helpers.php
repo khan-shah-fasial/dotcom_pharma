@@ -6649,3 +6649,22 @@ if (!function_exists('issuing_company_label_for_order')) {
         return issuing_company_code_from_order_code($code);
     }
 }
+
+if (!function_exists('safe_rich_text')) {
+    /**
+     * Customer-written rich text (support tickets, replies): keep only the
+     * formatting the editor offers, with every attribute removed, so stored
+     * HTML can't run script when staff open it.
+     */
+    function safe_rich_text($html): string
+    {
+        $allowed = ['p', 'br', 'b', 'strong', 'i', 'em', 'u', 'ul', 'ol', 'li', 'span', 'div'];
+        $html = strip_tags((string) $html, '<' . implode('><', $allowed) . '>');
+
+        return preg_replace_callback(
+            '/<\s*(\/?)\s*(' . implode('|', $allowed) . ')\b[^>]*>/i',
+            fn ($m) => '<' . $m[1] . strtolower($m[2]) . '>',
+            $html
+        );
+    }
+}

@@ -18,7 +18,7 @@ class StaffController extends Controller
     public function __construct() {
         // Staff Permission Check
         $this->middleware(['permission:view_all_staffs'])->only('index');
-        $this->middleware(['permission:add_staff'])->only('create');
+        $this->middleware(['permission:add_staff'])->only(['create', 'store']);
         $this->middleware(['permission:edit_staff'])->only(['edit', 'update', 'updateStatus']);
         $this->middleware(['permission:delete_staff'])->only('destroy');
     }
@@ -168,6 +168,8 @@ class StaffController extends Controller
             'anniversary_date' => 'nullable|date',
         ]);
 
+        $this->guardAssignableRole((int) $request->role_id);
+
         if (User::where('email', $request->email)->first() == null) {
             $user = new User;
             $user->name = $request->name;
@@ -221,6 +223,7 @@ class StaffController extends Controller
     public function edit($id)
     {
         $staff = Staff::findOrFail(decrypt($id));
+        $this->guardStaffTarget($staff);
         $roles = Role::where('id','!=',1)->orderBy('id', 'desc')->get();
         $countries = get_active_countries();
         return view('backend.staff.staffs.edit', compact('staff', 'roles', 'countries'));
@@ -237,6 +240,7 @@ class StaffController extends Controller
     {
         $staff = Staff::findOrFail($id);
         $user = $staff->user;
+        $this->guardStaffTarget($staff);
 
         $request->validate([
             'name' => 'required|string|max:255',
@@ -263,6 +267,8 @@ class StaffController extends Controller
             'religion' => 'nullable|string|max:100',
             'anniversary_date' => 'nullable|date',
         ]);
+
+        $this->guardAssignableRole((int) $request->role_id);
 
         $user->name = $request->name;
         $user->email = $request->email;
@@ -302,6 +308,7 @@ class StaffController extends Controller
     public function destroy($id)
     {
         $staff = Staff::with('user')->findOrFail($id);
+        $this->guardStaffTarget($staff);
         $linkedTables = $this->linkedStaffTables($staff);
 
         if (!empty($linkedTables)) {
@@ -337,6 +344,7 @@ class StaffController extends Controller
         ]);
 
         $staff = Staff::findOrFail($validated['id']);
+        $this->guardStaffTarget($staff);
         $staff->status = (bool) $validated['status'];
 
         if ($staff->save()) {
@@ -521,5 +529,42 @@ class StaffController extends Controller
             ->orWhere('staff.area_assignments', 'like', '%"' . $key . '":' . $id . '}%')
             ->orWhere('staff.area_assignments', 'like', '%"' . $key . '": ' . $id . ',%')
             ->orWhere('staff.area_assignments', 'like', '%"' . $key . '": ' . $id . '}%');
+    }
+
+    /**
+     * Only the owner / Super Admin may hand out the Super Admin role, or a
+     * role carrying permissions the current user does not have.
+     */
+    private function guardAssignableRole(int $roleId): void
+    {
+        $user = auth()->user();
+        if (\App\Http\Middleware\IsSuperAdmin::check($user)) {
+            return;
+        }
+        $role = Role::findOrFail($roleId);
+        if ($role->id == 1 || $role->name === 'Super Admin') {
+            abort(403);
+        }
+        foreach ($role->permissions as $permission) {
+            if (!$user->hasPermissionTo($permission->name)) {
+                abort(403);
+            }
+        }
+    }
+
+    /**
+     * Only the owner / Super Admin may edit, disable or delete a Super Admin
+     * staff account (otherwise an editor could reset its password).
+     */
+    private function guardStaffTarget(Staff $staff): void
+    {
+        $user = auth()->user();
+        if (\App\Http\Middleware\IsSuperAdmin::check($user)) {
+            return;
+        }
+        $target = $staff->user;
+        if ($target && (\App\Http\Middleware\IsSuperAdmin::check($target) || $staff->role_id == 1)) {
+            abort(403);
+        }
     }
 }

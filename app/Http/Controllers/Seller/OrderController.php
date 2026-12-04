@@ -59,7 +59,7 @@ class OrderController extends Controller
 
     public function show($id)
     {
-        $order = Order::findOrFail(decrypt($id));
+        $order = $this->ownOrder(decrypt($id));
         $order_shipping_address = json_decode($order->shipping_address);
         $delivery_boys = User::where('city', $order_shipping_address->city)
             ->where('user_type', 'delivery_boy')
@@ -74,7 +74,8 @@ class OrderController extends Controller
     public function update_delivery_status(Request $request)
     {   
         $authUser = Auth::user();
-        $order = Order::findOrFail($request->order_id);
+        $order = $this->ownOrder($request->order_id);
+        $wasCancelled = $order->delivery_status == 'cancelled';
         $order->delivery_viewed = '0';
         $order->delivery_status = $request->status;
         $order->save();
@@ -88,7 +89,9 @@ class OrderController extends Controller
             \App\Models\CreditUse::startOnDispatch($order);
         }
 
-        if ($request->status == 'cancelled' && $order->payment_type == 'wallet') {
+        // Refund to the wallet only for a paid wallet order, and only on the first cancel:
+        // it used to credit unpaid orders too, and again on every repeated "cancelled".
+        if ($request->status == 'cancelled' && !$wasCancelled && $order->payment_type == 'wallet' && $order->payment_status == 'paid') {
             $user = User::where('id', $order->user_id)->first();
             $user->balance += max(0, (float) $order->grand_total - $creditOnOrder);
             $user->save();
@@ -155,7 +158,7 @@ class OrderController extends Controller
     // Update Payment Status
     public function update_payment_status(Request $request)
     {
-        $order = Order::findOrFail($request->order_id);
+        $order = $this->ownOrder($request->order_id);
         $order->payment_status_viewed = '0';
         $order->save();
 
@@ -212,9 +215,16 @@ class OrderController extends Controller
     public function orderBulkExport(Request $request)
     {
         if($request->id){
-          return Excel::download(new OrdersExport($request->id), 'orders.xlsx');
+          $ids = Order::where('seller_id', Auth::id())->whereIn('id', (array) $request->id)->pluck('id')->all();
+          return Excel::download(new OrdersExport($ids), 'orders.xlsx');
         }
         return back();
     }
 
+
+    /** An order of the signed-in seller, or 404 (these handlers used to take any order). */
+    private function ownOrder($id): Order
+    {
+        return Order::where('seller_id', Auth::id())->findOrFail($id);
+    }
 }

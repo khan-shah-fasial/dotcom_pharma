@@ -289,11 +289,7 @@ class ProductController extends Controller
             $case1 = $name . '%';
             $case2 = '%' . $name . '%';
 
-            $products->orderByRaw('CASE
-                WHEN name LIKE "'.$case1.'" THEN 1
-                WHEN name LIKE "'.$case2.'" THEN 2
-                ELSE 3
-                END');
+            $products->orderByRaw('CASE WHEN name LIKE ? THEN 1 WHEN name LIKE ? THEN 2 ELSE 3 END', [$case1, $case2]);
         }
 
         if ($min != null && $min != "" && is_numeric($min)) {

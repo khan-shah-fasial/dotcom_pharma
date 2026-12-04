@@ -98,8 +98,8 @@ use Illuminate\Support\Facades\Storage;
   | contains the "web" middleware group. Now create something great!
   |
  */
-//Update Routes: unzip an uploaded package over the code base, so admins only.
-Route::controller(UpdateController::class)->middleware(['auth', 'admin'])->group(function () {
+//Update Routes: unzip an uploaded package over the code base, so the owner / Super Admin only.
+Route::controller(UpdateController::class)->middleware(['auth', 'admin', 'super_admin'])->group(function () {
     Route::post('/update', 'step0')->name('update');
     Route::get('/update/step1', 'step1')->name('update.step1');
     Route::get('/update/step2', 'step2')->name('update.step2');

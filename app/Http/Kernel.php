@@ -75,6 +75,7 @@ class Kernel extends HttpKernel
         'app_language' => AppLanguage::class,
         'app_user_unbanned' => IsAppUserUnbanned::class,
         'admin' => IsAdmin::class,
+        'super_admin' => \App\Http\Middleware\IsSuperAdmin::class,
         'seller' => IsSeller::class,
         'customer' => IsCustomer::class,
         'user' => IsUser::class,

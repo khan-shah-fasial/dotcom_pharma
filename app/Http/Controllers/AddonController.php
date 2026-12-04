@@ -17,6 +17,8 @@ class AddonController extends Controller
     {
         // Staff Permission Check
         $this->middleware(['permission:manage_addons'])->only('index', 'create');
+        // Installing/activating an addon unzips code and runs its SQL.
+        $this->middleware('super_admin');
     }
 
     /**

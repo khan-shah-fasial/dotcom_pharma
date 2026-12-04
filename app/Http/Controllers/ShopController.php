@@ -17,6 +17,14 @@ class ShopController extends Controller
     public function __construct()
     {
         $this->middleware('user', ['only' => ['index']]);
+        // Seller sign-up only when the vendor system is switched on. It used to
+        // create and sign in a seller account whatever the setting said.
+        $this->middleware(function ($request, $next) {
+            if (get_setting('vendor_system_activation') != 1) {
+                abort(404);
+            }
+            return $next($request);
+        })->only(['create', 'store']);
     }
 
     /**

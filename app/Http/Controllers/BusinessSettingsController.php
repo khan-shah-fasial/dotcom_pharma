@@ -32,6 +32,27 @@ class BusinessSettingsController extends Controller
         $this->middleware(['permission:google_map_setting'])->only('google_map');
         $this->middleware(['permission:google_firebase_setting'])->only('google_firebase');
         $this->middleware(['permission:shipping_configuration'])->only('shipping_configuration', 'courier_settings');
+
+        // The handlers that save need the same permission as their page; before,
+        // only the GET pages were checked and any staff account could post here.
+        $settingsPages = 'general_settings|header_setup|footer_setup|website_appearance|authentication_layout_settings'
+            . '|select_homepage|view_all_website_pages|currency_setup|order_configuration|shipping_configuration'
+            . '|seller_commission_configuration|google_map_setting|notification_settings|add_custom_alerts'
+            . '|edit_custom_alerts|features_activation|product_edit';
+        $this->middleware(['permission:' . $settingsPages])->only('update');
+        $this->middleware(['permission:features_activation|general_settings|order_configuration|shipping_configuration|seller_commission_configuration|file_system_&_cache_configuration|social_media_logins|google_recaptcha_configuration|analytics_tools_configuration'])->only('updateActivationSettings');
+        $this->middleware(['permission:payment_methods_configurations'])->only('payment_method_update', 'updatePaymentActivationSettings');
+        $this->middleware(['permission:analytics_tools_configuration'])->only('google_analytics_update', 'facebook_pixel_update');
+        $this->middleware(['permission:google_recaptcha_configuration'])->only('google_recaptcha_update');
+        $this->middleware(['permission:google_map_setting'])->only('google_map_update');
+        $this->middleware(['permission:google_firebase_setting'])->only('google_firebase_update');
+        $this->middleware(['permission:facebook_chat'])->only('facebook_chat_update');
+        $this->middleware(['permission:facebook_comment'])->only('facebook_comment_update');
+        $this->middleware(['permission:seller_verification_form_configuration'])->only('seller_verification_form_update');
+        $this->middleware(['permission:shipping_configuration'])->only('shipping_configuration_update');
+        // env_key_update serves SMTP, social logins, file system, cache, SMS keys and more:
+        // owner / Super Admin only. import_data sends the purchase code to the vendor.
+        $this->middleware('super_admin')->only('env_key_update', 'import_data');
     }
 
     public function general_setting(Request $request)
@@ -338,21 +359,8 @@ class BusinessSettingsController extends Controller
      */
     public function overWriteEnvFile($type, $val)
     {
-        if (env('DEMO_MODE') != 'On') {
-            $path = base_path('.env');
-            if (file_exists($path)) {
-                $val = '"' . trim($val) . '"';
-                if (is_numeric(strpos(file_get_contents($path), $type)) && strpos(file_get_contents($path), $type) >= 0) {
-                    file_put_contents($path, str_replace(
-                        $type . '="' . env($type) . '"',
-                        $type . '=' . $val,
-                        file_get_contents($path)
-                    ));
-                } else {
-                    file_put_contents($path, file_get_contents($path) . "\r\n" . $type . '=' . $val);
-                }
-            }
-        }
+        // Only keys the settings pages own; one line, no injected lines.
+        return \App\Support\EnvFile::set((string) $type, $val);
     }
 
     public function seller_verification_form(Request $request)
