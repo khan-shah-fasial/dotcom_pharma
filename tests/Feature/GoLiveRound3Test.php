@@ -24,6 +24,9 @@ class GoLiveRound3Test extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // The vendor phone-home in aiz-packages/color-code-converter (GO_LIVE O1) runs on
+        // ~1 in 10 page renders, including error pages, and reads the real $_SERVER.
+        $_SERVER['SERVER_NAME'] = $_SERVER['SERVER_NAME'] ?? '127.0.0.1';
         $this->withServerVariables(['HTTP_HOST' => '127.0.0.1:8000', 'SERVER_NAME' => '127.0.0.1', 'SERVER_PORT' => '8000', 'REMOTE_ADDR' => '10.9.7.' . random_int(1, 250)]);
     }
 
