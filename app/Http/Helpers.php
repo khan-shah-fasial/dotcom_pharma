@@ -1305,6 +1305,20 @@ if (!function_exists('resolvePrice')) {
             $hasBatchOffer = $finalPrice < $beforeProductAndBatchDiscount;
         }
 
+        // Discount Master: the best active row for this SKU / lot / category / group /
+        // customer / price list / quantity, on the role rate. Discounts don't stack:
+        // the customer gets whichever of product offer, lot offer or Discount Master is lowest.
+        $discountMasterId = null;
+        if ($resolvedStock && !($product->auction_product ?? false)) {
+            $master = \App\Services\MasterPricing::bestDiscount($product, $resolvedStock, $batch, $qty, (float) $beforeProductAndBatchDiscount);
+            if ($master && $master['price'] < $finalPrice - 0.00001) {
+                $finalPrice = $master['price'];
+                $hasBatchOffer = true;
+                $batchDiscountPercent = $master['percent'];
+                $discountMasterId = $master['discount_id'];
+            }
+        }
+
         $discountAmount = max(0, $beforeProductAndBatchDiscount - $finalPrice);
         $discountPercent = $hasBatchOffer
             ? $batchDiscountPercent
@@ -1324,6 +1338,7 @@ if (!function_exists('resolvePrice')) {
             'batch' => $batch,
             'batch_id' => $batch ? (int) $batch->id : null,
             'stock_id' => $resolvedStock ? (int) $resolvedStock->id : null,
+            'discount_master_id' => $discountMasterId,
         ];
     }
 }
@@ -1621,7 +1636,7 @@ if (!function_exists('product_has_batch_offer')) {
             return false;
         }
 
-        $cacheKey = 'product_has_batch_offer_' . $product->id . '_' . (getCurrentUserRole() ?? 'guest');
+        $cacheKey = 'product_has_batch_offer_' . $product->id . '_' . \App\Services\MasterPricing::cacheScope();
         return Cache::remember($cacheKey, now()->addHour(), function () use ($product) {
             $resolved = resolveLowestListingPriceForProduct($product, 1);
             return (bool) ($resolved['has_batch_offer'] ?? false);
@@ -1636,7 +1651,7 @@ if (!function_exists('product_lowest_listing_batch_id')) {
             return null;
         }
 
-        $cacheKey = 'product_lowest_listing_batch_id_' . $product->id . '_' . (getCurrentUserRole() ?? 'guest');
+        $cacheKey = 'product_lowest_listing_batch_id_' . $product->id . '_' . \App\Services\MasterPricing::cacheScope();
         return Cache::remember($cacheKey, now()->addHour(), function () use ($product) {
             $resolved = resolveLowestListingPriceForProduct($product, 1);
             return (bool) ($resolved['has_batch_offer'] ?? false)
@@ -1658,7 +1673,7 @@ if (!function_exists('product_listing_discount_breakdown')) {
             ];
         }
 
-        $cacheKey = 'product_listing_discount_breakdown_' . $product->id . '_' . (getCurrentUserRole() ?? 'guest');
+        $cacheKey = 'product_listing_discount_breakdown_' . $product->id . '_' . \App\Services\MasterPricing::cacheScope();
         return Cache::remember($cacheKey, now()->addHour(), function () use ($product) {
             $resolved = resolveLowestListingPriceForProduct($product, 1);
             $hasBatchOffer = (bool) ($resolved['has_batch_offer'] ?? false);
@@ -2180,7 +2195,7 @@ if (!function_exists('getLowestPriceStock')) {
             return null;
         }
 
-        $cacheKey = 'lowest_price_stock_' . $product->id . '_' . (getCurrentUserRole() ?? 'guest');
+        $cacheKey = 'lowest_price_stock_' . $product->id . '_' . \App\Services\MasterPricing::cacheScope();
         
         return Cache::remember($cacheKey, now()->addHour(), function () use ($product) {
             if (!$product->relationLoaded('stocks')) {
@@ -2277,7 +2292,7 @@ if (!function_exists('getStockPriceByRole')) {
         };
 
         if ($useCache) {
-            $cacheKey = 'stock_price_role_' . $stock->id . '_' . (getCurrentUserRole() ?? 'guest');
+            $cacheKey = 'stock_price_role_' . $stock->id . '_' . \App\Services\MasterPricing::cacheScope();
             return Cache::remember($cacheKey, now()->addHour(), $computePrice);
         }
         
@@ -2289,7 +2304,7 @@ if (!function_exists('getStockPriceByRole')) {
 if (!function_exists('home_price')) {
     function home_price($product, $formatted = true)
     {
-        $cacheKey = 'home_price_' . $product->id . '_' . (getCurrentUserRole() ?? 'guest') . '_' . ($formatted ? 'fmt' : 'raw') . '_' . active_currency_cache_suffix();
+        $cacheKey = 'home_price_' . $product->id . '_' . \App\Services\MasterPricing::cacheScope() . '_' . ($formatted ? 'fmt' : 'raw') . '_' . active_currency_cache_suffix();
         
         return Cache::remember($cacheKey, now()->addHour(), function () use ($product, $formatted) {
             // Start with product-level price
@@ -2349,7 +2364,7 @@ if (!function_exists('home_price')) {
 if (!function_exists('home_discounted_price')) {
     function home_discounted_price($product, $formatted = true)
     {
-        $cacheKey = 'home_discounted_price_' . $product->id . '_' . (getCurrentUserRole() ?? 'guest') . '_' . ($formatted ? 'fmt' : 'raw') . '_' . active_currency_cache_suffix();
+        $cacheKey = 'home_discounted_price_' . $product->id . '_' . \App\Services\MasterPricing::cacheScope() . '_' . ($formatted ? 'fmt' : 'raw') . '_' . active_currency_cache_suffix();
         
         return Cache::remember($cacheKey, now()->addHour(), function () use ($product, $formatted) {
             // Start with product-level price
@@ -2430,7 +2445,7 @@ if (!function_exists('home_discounted_price')) {
 if (!function_exists('home_base_price_by_stock_id')) {
     function home_base_price_by_stock_id($id)
     {
-        $cacheKey = 'home_base_price_stock_' . $id . '_' . (getCurrentUserRole() ?? 'guest') . '_' . active_currency_cache_suffix();
+        $cacheKey = 'home_base_price_stock_' . $id . '_' . \App\Services\MasterPricing::cacheScope() . '_' . active_currency_cache_suffix();
         
         return Cache::remember($cacheKey, now()->addHour(), function () use ($id) {
             $product_stock = ProductStock::with(['batches', 'product.taxes'])->findOrFail($id);
@@ -2457,7 +2472,7 @@ if (!function_exists('home_base_price_by_stock_id')) {
 if (!function_exists('home_base_price')) {
     function home_base_price($product, $formatted = true)
     {
-        $cacheKey = 'home_base_price_' . $product->id . '_' . (getCurrentUserRole() ?? 'guest') . '_' . ($formatted ? 'fmt' : 'raw') . '_' . active_currency_cache_suffix();
+        $cacheKey = 'home_base_price_' . $product->id . '_' . \App\Services\MasterPricing::cacheScope() . '_' . ($formatted ? 'fmt' : 'raw') . '_' . active_currency_cache_suffix();
         
         return Cache::remember($cacheKey, now()->addHour(), function () use ($product, $formatted) {
             // For non-variant products, use product-level pricing
@@ -2504,7 +2519,7 @@ if (!function_exists('home_base_price')) {
 if (!function_exists('home_discounted_base_price_by_stock_id')) {
     function home_discounted_base_price_by_stock_id($id)
     {
-        $cacheKey = 'home_discounted_base_price_stock_v2_' . $id . '_' . (getCurrentUserRole() ?? 'guest') . '_' . active_currency_cache_suffix();
+        $cacheKey = 'home_discounted_base_price_stock_v2_' . $id . '_' . \App\Services\MasterPricing::cacheScope() . '_' . active_currency_cache_suffix();
         
         return Cache::remember($cacheKey, now()->addHour(), function () use ($id) {
             $product_stock = ProductStock::with(['batches', 'product.taxes'])->findOrFail($id);
@@ -2555,7 +2570,7 @@ if (!function_exists('home_discounted_base_price_by_stock_id')) {
 if (!function_exists('home_discounted_base_price')) {
     function home_discounted_base_price($product, $formatted = true)
     {
-        $cacheKey = 'home_discounted_base_price_v2_' . $product->id . '_' . (getCurrentUserRole() ?? 'guest') . '_' . ($formatted ? 'fmt' : 'raw') . '_' . active_currency_cache_suffix();
+        $cacheKey = 'home_discounted_base_price_v2_' . $product->id . '_' . \App\Services\MasterPricing::cacheScope() . '_' . ($formatted ? 'fmt' : 'raw') . '_' . active_currency_cache_suffix();
         
         return Cache::remember($cacheKey, now()->addHour(), function () use ($product, $formatted) {
             // For non-variant products, use product-level pricing
@@ -5961,7 +5976,8 @@ if (!function_exists('getCurrentUserRole')) {
 
         if (!$user) return null;
 
-        return $user->user_subtype ?: $user->user_type;
+        // Account Master customer type decides the price list; the approval role is the fallback.
+        return \App\Services\MasterPricing::roleFor($user);
     }
 }
 

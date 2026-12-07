@@ -552,7 +552,7 @@ class OrderController extends Controller
                 'pincode' => $businessAccount ? optional($details)->pincode_business : optional($details)->pincode,
                 'country' => $businessAccount ? optional(optional($details)->businessCountry)->name : optional(optional($details)->personalCountry)->name,
                 'sales_man_code' => optional($details)->salesman,
-                'role' => $customer->user_subtype ?: $customer->user_type,
+                'role' => \App\Services\MasterPricing::roleFor($customer),
                 'approval_status' => $approvalStatus,
                 'current_status' => optional($details)->current_status,
                 'credit_status' => $customer->credit_status,

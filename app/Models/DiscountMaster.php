@@ -32,6 +32,10 @@ class DiscountMaster extends Model
         static::deleted(function (self $discount) {
             $discount->writeAudit(['action' => 'deleted', 'before' => $discount->auditSnapshot($discount->getAttributes())]);
         });
+
+        // Discount Master rows now set shop prices: rebuild cached prices on any change.
+        static::saved(fn () => \App\Services\MasterPricing::bumpVersion());
+        static::deleted(fn () => \App\Services\MasterPricing::bumpVersion());
     }
 
     protected function auditSnapshot(array $values): array

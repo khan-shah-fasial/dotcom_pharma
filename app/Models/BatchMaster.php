@@ -8,6 +8,16 @@ use Illuminate\Support\Facades\Storage;
 
 class BatchMaster extends Model
 {
+    // Batch Master is where a lot's selling prices are changed: copy MRP and the
+    // price lists onto the live lot the shop sells from, then rebuild cached prices.
+    protected static function booted(): void
+    {
+        static::saved(function (self $master) {
+            \App\Services\MasterPricing::pushBatchMasterToLot($master);
+            \App\Services\MasterPricing::bumpVersion();
+        });
+    }
+
     public const ROLE_KEYS = [
         'pts' => 'PTS',
         'ptr' => 'PTR',
