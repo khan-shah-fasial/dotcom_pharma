@@ -2919,3 +2919,63 @@ body .b2b_buttons_green:hover {
         padding-right: 40px;
     }
 }
+
+/* ---- Download Android app ---- */
+.android-app-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    position: relative;
+    top: 9px;
+    margin-left: 15px;
+    padding: 3px 10px 3px 8px;
+    border-radius: 8px;
+    background: #111;
+    color: #fff !important;
+    line-height: 1.05;
+    text-decoration: none !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .18);
+    transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
+}
+.android-app-btn:hover {
+    background: #1f7a3a;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 10px rgba(31, 122, 58, .35);
+}
+.android-app-btn .android-app-icon { color: #3ddc84; flex: none; }
+.android-app-btn:hover .android-app-icon { color: #fff; }
+.android-app-btn__text { display: flex; flex-direction: column; text-align: left; }
+.android-app-btn__text small { font-size: 8.5px; opacity: .8; text-transform: uppercase; letter-spacing: .4px; }
+.android-app-btn__text strong { font-size: 11.5px; font-weight: 600; }
+
+.app-strip {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    background: linear-gradient(90deg, #eaf7ef, #f5fbf7);
+    border-bottom: 1px solid #d6eedd;
+    font-size: 12.5px;
+    color: #1d3b2a;
+}
+.app-strip .android-app-icon { color: #3ddc84; background: #111; border-radius: 8px; padding: 5px; width: 30px; height: 30px; flex: none; }
+.app-strip__text { flex: 1; line-height: 1.25; }
+.app-strip__text strong { display: block; font-size: 13px; }
+.app-strip__get {
+    background: #1f7a3a;
+    color: #fff !important;
+    border-radius: 20px;
+    padding: 5px 14px;
+    font-weight: 600;
+    font-size: 12px;
+    text-decoration: none !important;
+    white-space: nowrap;
+}
+.app-strip__close {
+    border: 0;
+    background: none;
+    color: #6b7c72;
+    font-size: 18px;
+    line-height: 1;
+    padding: 0 2px;
+}

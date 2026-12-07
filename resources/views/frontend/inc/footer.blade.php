@@ -143,16 +143,20 @@
                 @if((get_setting('play_store_link') != null) || (get_setting('app_store_link') != null))
                     <h5 class="fs-14 fw-700 text-secondary text-uppercase mt-3">{{ translate('Mobile Apps') }}</h5>
                     <div class="d-flex mt-3">
+                        @if (get_setting('play_store_link'))
                         <div class="">
-                            <a href="{{ get_setting('play_store_link') }}" target="_blank" class="mr-2 mb-2 overflow-hidden hov-scale-img">
+                            <a href="{{ get_setting('play_store_link') }}" target="_blank" rel="noopener" class="mr-2 mb-2 overflow-hidden hov-scale-img" title="{{ translate('Download our Android app') }}">
                                 <img class="lazyload has-transition" src="{{ static_asset('assets/img/placeholder-rect.jpg') }}" data-src="{{ static_asset('assets/img/play.png') }}" alt="{{ env('APP_NAME') }}" height="44">
                             </a>
                         </div>
+                        @endif
+                        @if (get_setting('app_store_link'))
                         <div class="">
-                            <a href="{{ get_setting('app_store_link') }}" target="_blank" class="overflow-hidden hov-scale-img">
+                            <a href="{{ get_setting('app_store_link') }}" target="_blank" rel="noopener" class="overflow-hidden hov-scale-img">
                                 <img class="lazyload has-transition" src="{{ static_asset('assets/img/placeholder-rect.jpg') }}" data-src="{{ static_asset('assets/img/app.png') }}" alt="{{ env('APP_NAME') }}" height="44">
                             </a>
                         </div>
+                        @endif
                     </div>
                 @endif
 

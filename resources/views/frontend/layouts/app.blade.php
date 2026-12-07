@@ -74,7 +74,7 @@
 
     <link rel="stylesheet" href="{{ static_asset('assets/css/intlTelinput.css') }}" />
 
-    <link rel="stylesheet" href="{{ static_asset('assets/css/custom-style.css') }}?v=1.4.0">
+    <link rel="stylesheet" href="{{ static_asset('assets/css/custom-style.css') }}?v=1.4.1">
     <link rel="stylesheet" href="{{ static_asset('assets/css/responsive.css') }}">
     <link rel="stylesheet" href="{{ static_asset('assets/css/mobile-ux.css') }}?v=1.2.0">
 
@@ -308,6 +308,27 @@
 
         @endif --}}
 
+
+            @if (get_setting('play_store_link'))
+                <!-- Get the Android app (phones only, can be closed) -->
+                <div class="app-strip d-md-none" id="appStrip" style="display:none">
+                    @include('frontend.partials.android_icon')
+                    <div class="app-strip__text">
+                        <strong>{{ translate('Get our Android app') }}</strong>
+                        {{ translate('Faster ordering, order tracking and offers') }}
+                    </div>
+                    <a class="app-strip__get" href="{{ get_setting('play_store_link') }}" target="_blank" rel="noopener">{{ translate('Install') }}</a>
+                    <button type="button" class="app-strip__close" aria-label="{{ translate('Close') }}"
+                        onclick="document.getElementById('appStrip').remove(); try { localStorage.setItem('appStripClosed', '1'); } catch (e) {}">&times;</button>
+                </div>
+                <script>
+                    try {
+                        if (localStorage.getItem('appStripClosed') !== '1') {
+                            document.getElementById('appStrip').style.display = '';
+                        }
+                    } catch (e) {}
+                </script>
+            @endif
 
             <!-- Header -->
             @include('frontend.inc.nav')

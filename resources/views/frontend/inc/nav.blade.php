@@ -603,6 +603,19 @@ body .translater_menu .select2-container {
                             </a>
                         </li>
 
+                        @if (get_setting('play_store_link'))
+                            <li class="list-inline-item d-none d-md-inline mr-md-3 mr-3">
+                                <a class="android-app-btn" href="{{ get_setting('play_store_link') }}" target="_blank" rel="noopener"
+                                    title="{{ translate('Download our Android app') }}">
+                                    @include('frontend.partials.android_icon')
+                                    <span class="android-app-btn__text">
+                                        <small>{{ translate('Get it on') }}</small>
+                                        <strong>{{ translate('Android App') }}</strong>
+                                    </span>
+                                </a>
+                            </li>
+                        @endif
+
                         <li class="list-inline-item mr-md-3 mr-3">
                             {{-- <!-- Hidden Google Translate -->
                             <div id="google-translate-dropdown" style="display:none;"></div>
