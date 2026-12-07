@@ -110,6 +110,10 @@ Route::controller(UpdateController::class)->middleware(['auth', 'admin', 'super_
 Route::get('/admin', [AdminController::class, 'admin_dashboard'])->name('admin.dashboard')->middleware(['auth', 'admin', 'prevent-back-history']);
 Route::group(['prefix' => 'admin', 'middleware' => ['auth', 'admin', 'prevent-back-history']], function () {
 
+    // Pinged by open admin pages so the login and form tokens don't run out
+    // while a page sits open ("Page Expired" on save).
+    Route::get('/keep-alive', fn () => response()->json(['token' => csrf_token()]))->name('admin.keep_alive');
+
     Route::controller(UiPreviewController::class)->group(function () {
         Route::get('/previews', 'index')->name('admin.previews.index');
         Route::get('/previews/{preview}', 'show')->name('admin.previews.show');

@@ -4,6 +4,7 @@ namespace App\Exceptions;
 
 use App\Utility\NgeniusUtility;
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
+use Illuminate\Session\TokenMismatchException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Throwable;
 
@@ -45,6 +46,14 @@ class Handler extends ExceptionHandler
     {
         if ($e instanceof Redirectingexception) {
             return redirect()->back();
+        }
+
+        // Instead of the bare "Page Expired" screen: go back to the form with what was
+        // typed, and say to press save again. (Never for JSON/AJAX calls.)
+        if ($e instanceof TokenMismatchException && !$request->expectsJson()) {
+            flash(translate('Your session timed out. Nothing was saved — please press Update again.'))->warning();
+
+            return redirect()->back()->withInput($request->except(['_token', 'password', 'password_confirmation', 'current_password']));
         }
 
         if ($e instanceof NotFoundHttpException && $this->isStaticAssetRequest($request)) {

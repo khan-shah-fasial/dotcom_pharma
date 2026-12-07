@@ -266,6 +266,34 @@
         }
     </script>
 
+    <script>
+        // Keep the login alive while this page is open, and refresh every form's
+        // security token, so "Update" doesn't end in "Page Expired".
+        (function () {
+            function keepAlive() {
+                fetch(@json(route('admin.keep_alive')), {
+                    credentials: 'same-origin',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }
+                })
+                    .then(function (r) { return r.ok ? r.json() : null; })
+                    .then(function (data) {
+                        if (!data || !data.token) { return; }
+                        document.querySelectorAll('input[name="_token"]').forEach(function (input) { input.value = data.token; });
+                        var meta = document.querySelector('meta[name="csrf-token"]');
+                        if (meta) { meta.setAttribute('content', data.token); }
+                        if (window.jQuery && jQuery.ajaxSetup) {
+                            jQuery.ajaxSetup({ headers: { 'X-CSRF-TOKEN': data.token } });
+                        }
+                    })
+                    .catch(function () {});
+            }
+            setInterval(keepAlive, 10 * 60 * 1000);
+            document.addEventListener('visibilitychange', function () {
+                if (document.visibilityState === 'visible') { keepAlive(); }
+            });
+        })();
+    </script>
+
 </body>
 
 </html>
