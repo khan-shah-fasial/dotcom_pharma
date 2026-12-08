@@ -371,9 +371,7 @@ class OrderController extends Controller
             $documentSeriesCodes[$option['name']] = $option['code'];
             $seriesCodesByName[strtolower($option['name'])] = $option['code'];
         }
-        $defaultDocType = $orderEntry === 'sales_return'
-            ? 'sales_return'
-            : (DocumentType::DEFAULT_SALES_TYPE_BY_MARKET[old('sales_market', InvoiceType::DOMESTIC)] ?? 'performa_invoice');
+        $defaultDocType = DocumentType::defaultTypeFor($orderEntry, old('sales_market', InvoiceType::DOMESTIC));
         $initialDocumentType = old('document_type', $defaultDocType);
         $initialDocumentTypeCustom = old('document_type_custom', '');
         $orderSeriesCode = DocumentType::seriesCode($initialDocumentType, $initialDocumentTypeCustom);
@@ -405,7 +403,8 @@ class OrderController extends Controller
             'invoiceTypeOptions',
             'orderEntry',
             'documentTypes',
-            'orderEntryTitle'
+            'orderEntryTitle',
+            'initialDocumentType'
         ));
     }
 

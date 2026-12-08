@@ -5,9 +5,14 @@
     $market = $market === \App\Support\InvoiceType::INTERNATIONAL
         ? \App\Support\InvoiceType::INTERNATIONAL
         : \App\Support\InvoiceType::DOMESTIC;
-    $defaultTypeKey = $entryKey === 'sales_return'
-        ? 'sales_return'
-        : (\App\Support\DocumentType::DEFAULT_SALES_TYPE_BY_MARKET[$market] ?? 'performa_invoice');
+    $defaultTypeKey = \App\Support\DocumentType::defaultTypeFor($entryKey, $market);
+    // Sales Return, Purchase Entry and Purchase Return show only their own types,
+    // in both markets. Sales Entry shows the market lists only. Add Order and the
+    // edit screen ($entryKey null) keep the full list plus extra Series Master names.
+    $ownEntryTypes = ($entryKey !== null && $entryKey !== 'sales')
+        ? \App\Support\DocumentType::ENTRIES[$entryKey]['types']
+        : null;
+    $showSeriesExtras = $entryKey === null;
     $storedType = old('document_type', $currentOrder->document_type ?? ($currentOrder ? '' : $defaultTypeKey));
     $storedCustom = old('document_type_custom', $currentOrder->document_type_custom ?? '');
     $canonicalSelectedKey = \App\Support\DocumentType::canonicalKey($storedType, $storedCustom);
@@ -15,7 +20,18 @@
     $domesticKeys = array_keys(\App\Support\DocumentType::SALES_TYPES_BY_MARKET[\App\Support\InvoiceType::DOMESTIC]);
     $internationalKeys = array_keys(\App\Support\DocumentType::SALES_TYPES_BY_MARKET[\App\Support\InvoiceType::INTERNATIONAL]);
     $marketOptionCatalog = [];
-    foreach (\App\Support\DocumentType::SALES_TYPES_BY_MARKET as $mKey => $typeList) {
+    $catalogSource = \App\Support\DocumentType::SALES_TYPES_BY_MARKET;
+    if ($ownEntryTypes !== null) {
+        $ownList = [];
+        foreach ($ownEntryTypes as $typeKey) {
+            $ownList[$typeKey] = \App\Support\DocumentType::TYPES[$typeKey];
+        }
+        $catalogSource = [
+            \App\Support\InvoiceType::DOMESTIC => $ownList,
+            \App\Support\InvoiceType::INTERNATIONAL => $ownList,
+        ];
+    }
+    foreach ($catalogSource as $mKey => $typeList) {
         foreach ($typeList as $typeKey => $displayLabel) {
             if (!isset($marketOptionCatalog[$typeKey])) {
                 $marketOptionCatalog[$typeKey] = [
@@ -34,6 +50,9 @@
             if ($marketOptionCatalog[$optCanonical]['code'] === '' && !empty($option['code'])) {
                 $marketOptionCatalog[$optCanonical]['code'] = $option['code'];
             }
+            continue;
+        }
+        if (!$showSeriesExtras) {
             continue;
         }
         $customOptKey = 'series:' . strtolower($option['name']);
@@ -67,8 +86,8 @@
 @endphp
 <label for="document-type">{{ translate('Invoice Type') }} @if (!empty($documentTypeRequired))<span class="text-danger">*</span>@endif</label>
 <select class="form-control" name="document_type" id="document-type"
-    data-default-domestic="{{ $entryKey === 'sales_return' ? 'sales_return' : \App\Support\DocumentType::DEFAULT_SALES_TYPE_BY_MARKET[\App\Support\InvoiceType::DOMESTIC] }}"
-    data-default-international="{{ $entryKey === 'sales_return' ? 'sales_return' : \App\Support\DocumentType::DEFAULT_SALES_TYPE_BY_MARKET[\App\Support\InvoiceType::INTERNATIONAL] }}"
+    data-default-domestic="{{ \App\Support\DocumentType::defaultTypeFor($entryKey, \App\Support\InvoiceType::DOMESTIC) }}"
+    data-default-international="{{ \App\Support\DocumentType::defaultTypeFor($entryKey, \App\Support\InvoiceType::INTERNATIONAL) }}"
     @if (!empty($documentTypeRequired)) required @endif>
     <option value="">{{ translate('Select Invoice Type') }}</option>
     @foreach ($marketOptionCatalog as $optItem)

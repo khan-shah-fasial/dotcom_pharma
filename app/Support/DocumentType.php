@@ -100,6 +100,20 @@ class DocumentType
         'quotation' => 'quotation',
     ];
 
+    /**
+     * Invoice type picked by default on Add Order. Entries with their own list
+     * (Sales Return, Purchase, Purchase Return) start on the first type of that
+     * list; Add Order and Sales Entry use the market default.
+     */
+    public static function defaultTypeFor(?string $entry, string $market = InvoiceType::DOMESTIC): string
+    {
+        if ($entry !== null && $entry !== 'sales' && isset(self::ENTRIES[$entry])) {
+            return self::ENTRIES[$entry]['types'][0];
+        }
+
+        return self::DEFAULT_SALES_TYPE_BY_MARKET[$market] ?? 'performa_invoice';
+    }
+
     public static function entry($value): ?string
     {
         $value = trim((string) $value);
