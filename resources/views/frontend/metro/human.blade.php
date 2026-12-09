@@ -479,7 +479,7 @@
                 <div class="col-lg-5 col-md-12">
                     <p class="fw-600 fs-18 green_light_clr pb-0 mb-0">WEEKLY DEAL</p>
                      <h3 class="fw-600 headeing_size">Best Deal for This Week</h3>
-                     <p>This week at <b>Pharm Vet Easy,</b> we bring you unbeatable discounts on top-quality veterinary products. Whether you need premium pet supplements, livestock medications, or healthcare essentials, our <b>Best Deal of the Week</b> ensures you get the best value for your money.
+                     <p>This week at <b>{{ env('APP_NAME') }},</b> we bring you unbeatable discounts on top-quality veterinary products. Whether you need premium pet supplements, livestock medications, or healthcare essentials, our <b>Best Deal of the Week</b> ensures you get the best value for your money.
 </p>
 
                           <!-- Countdown for small device -->
@@ -535,10 +535,10 @@
                
                <div class="col-md-6 pl-md-5">
                      <p class="fw-600 blue_light_clr pb-0 mb-0">About Us</p>
-                     <h3 class="fw-600 headeing_size">Welcome to <span class="blue_light_clr">Pharm Vet Easy</span></h3>
-                     <p>At <b>Pharm Vet Easy,</b> we have a strong vision for the future of global pharmaceuticals, with a primary focus on high-quality veterinary formulations. Guided by our core values of <b>PEOPLE – TRUST – VALUE & TECHNOLOGY,</b> we are committed to delivering world-class products and services while ensuring cost-effectiveness.
+                     <h3 class="fw-600 headeing_size">Welcome to <span class="blue_light_clr">{{ env('APP_NAME') }}</span></h3>
+                     <p>At <b>{{ env('APP_NAME') }},</b> we have a strong vision for the future of global pharmaceuticals, with a primary focus on high-quality veterinary formulations. Guided by our core values of <b>PEOPLE – TRUST – VALUE & TECHNOLOGY,</b> we are committed to delivering world-class products and services while ensuring cost-effectiveness.
 </p>
-                     <p class="mb-3">Established in 2000 in Mumbai, the financial hub of India, <b>Pharm Vet Easy</b> has built a reputation as a trusted manufacturer and supplier of premium veterinary formulations. The driving force behind our success is Mr. A.Y. Jaliawala, a Computer Engineer with extensive experience in the pharmaceutical industry, whose expertise and leadership continue to shape our journey toward excellence in animal healthcare.</p>
+                     <p class="mb-3">Established in 2000 in Mumbai, the financial hub of India, <b>{{ env('APP_NAME') }}</b> has built a reputation as a trusted manufacturer and supplier of premium veterinary formulations. The driving force behind our success is Mr. A.Y. Jaliawala, a Computer Engineer with extensive experience in the pharmaceutical industry, whose expertise and leadership continue to shape our journey toward excellence in animal healthcare.</p>
                          {{-- <!-- <ul class="list_none">
                             <li class="fw-600"><img src="{{ static_asset('assets/img/checked_icons.png') }}" /> Streamlined Shipping Experience</li>
                             <li class="fw-600"><img src="{{ static_asset('assets/img/checked_icons.png') }}" /> Streamlined Shipping Experience</li>
@@ -568,7 +568,7 @@
                </div> 
 
                 <div class="col-md-4">
-                      <p>At <b>Pharm Vet Easy,</b> provides top-quality veterinary products for animal health and well-being. We prioritize reliability, innovation, and affordability for veterinarians, pet owners, and farmers.</p>
+                      <p>At <b>{{ env('APP_NAME') }},</b> provides top-quality veterinary products for animal health and well-being. We prioritize reliability, innovation, and affordability for veterinarians, pet owners, and farmers.</p>
                </div> 
 
                 <div class="col-md-4">
@@ -576,7 +576,7 @@
                         <img src="{{ static_asset('assets/img/why_choose_icon1.png') }}" />
                         <div class="">
                             <h4>Original Products</h4>
-                             <p class="mb-0">Pharm Vet Easy offers 100% authentic veterinary medicines and pet care products for your pet’s health.</p>
+                             <p class="mb-0">{{ env('APP_NAME') }} offers 100% authentic veterinary medicines and pet care products for your pet’s health.</p>
                         </div>
                         
                     </div> 
@@ -626,7 +626,7 @@
                         <p class="mb-0 pb-0 text-dark fw-300 fs-14">Veterinarian</p>
                      </div>
                   </div>
-                 <p class="pt-4">Pharm Vet Easy has been our go-to provider for veterinary medicines and supplements. The quality of their products is outstanding, and their prompt delivery ensures our clinic never runs out of essential supplies. Highly recommended!</p>
+                 <p class="pt-4">{{ env('APP_NAME') }} has been our go-to provider for veterinary medicines and supplements. The quality of their products is outstanding, and their prompt delivery ensures our clinic never runs out of essential supplies. Highly recommended!</p>
                  <div class="rating1 text-left">
                    <i class="las la-star"></i>
                    <i class="las la-star"></i>
@@ -646,7 +646,7 @@
                         <p class="mb-0 pb-0 text-dark fw-300 fs-14">Livestock Farmer</p>
                      </div>
                   </div>
-                 <p class="pt-4">Is a livestock farmer, I need reliable and effective veterinary products. Pharm Vet Easy has consistently provided top-notch solutions that keep my animals healthy. Their customer service is excellent, making them a trusted partner in animal care.</p>
+                 <p class="pt-4">Is a livestock farmer, I need reliable and effective veterinary products. {{ env('APP_NAME') }} has consistently provided top-notch solutions that keep my animals healthy. Their customer service is excellent, making them a trusted partner in animal care.</p>
                  <div class="rating1 text-left">
                    <i class="las la-star"></i>
                    <i class="las la-star"></i>
@@ -668,7 +668,7 @@
                         <p class="mb-0 pb-0 text-dark fw-300 fs-14">Pet Owner</p>
                      </div>
                   </div>
-                 <p class="pt-4">What sets Pharm Vet Easy apart is their knowledgeable team and dedication to customer satisfaction. They helped me choose the right supplements for my pet, and I’ve seen remarkable improvements in my dog's health. Thank you for the great service!</p>
+                 <p class="pt-4">What sets {{ env('APP_NAME') }} apart is their knowledgeable team and dedication to customer satisfaction. They helped me choose the right supplements for my pet, and I’ve seen remarkable improvements in my dog's health. Thank you for the great service!</p>
                  <div class="rating1 text-left">
                    <i class="las la-star"></i>
                    <i class="las la-star"></i>
@@ -690,7 +690,7 @@
                         <p class="mb-0 pb-0 text-dark fw-300 fs-14">Veterinarian</p>
                      </div>
                   </div>
-                 <p class="pt-4">Pharm Vet Easy has been our go-to provider for veterinary medicines and supplements. The quality of their products is outstanding, and their prompt delivery ensures our clinic never runs out of essential supplies. Highly recommended!</p>
+                 <p class="pt-4">{{ env('APP_NAME') }} has been our go-to provider for veterinary medicines and supplements. The quality of their products is outstanding, and their prompt delivery ensures our clinic never runs out of essential supplies. Highly recommended!</p>
                  <div class="rating1 text-left">
                    <i class="las la-star"></i>
                    <i class="las la-star"></i>
@@ -722,11 +722,11 @@
                                 <div class="card-header collapsed" data-toggle="collapse" data-parent="#accordion"
                                     href="#collapse_1">
                                     <a class="card-title">
-                                        What is Pharm Vet Easy?
+                                        What is {{ env('APP_NAME') }}?
                                     </a>
                                 </div>
                                 <div id="collapse_1" class="collapse" data-parent="#accordion">
-                                    <div class="card-body fs-14">Pharm Vet Easy is a trusted provider of high-quality
+                                    <div class="card-body fs-14">{{ env('APP_NAME') }} is a trusted provider of high-quality
                                         veterinary
                                         pharmaceuticals and healthcare solutions. We specialize in finished formulations
                                         for
