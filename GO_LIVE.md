@@ -56,7 +56,7 @@ F19 Batch Master vs sold lots · F23 Discount Master not applied anywhere · F20
 
 ## 5. Data clean-up before go-live (👤 / 🖥️)
 
-- SQL files to run, in order: round 1–3 cleanup files (`master_category_brand_cleanup.sql`, `customer_transport_cleanup.sql`, `attribute_sizechart_cleanup.sql`), `sqlupdates/cart_three_decimals.sql`, then any `sqlupdates/v*.sql` newer than the live database.
+- SQL files to run, in order: round 1–3 cleanup files (`master_category_brand_cleanup.sql`, `customer_transport_cleanup.sql`, `attribute_sizechart_cleanup.sql`), `sqlupdates/cart_three_decimals.sql`, `sqlupdates/order_details_discount_master.sql`, then any `sqlupdates/v*.sql` newer than the live database.
 - Delete test orders `UITEST-1001…1004` and tax rows `UAT-G12`/`UAT-EX`; fix bad state rows, add Ladakh.
 - 128 placeholder GST numbers and 15 GSTIN/state mismatches (`report_gstin_state_mismatch.sql`).
 - Move the logins kept in the `user_name_passwords` notes (F30) into a password manager.

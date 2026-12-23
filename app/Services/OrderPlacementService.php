@@ -631,6 +631,11 @@ class OrderPlacementService
             $orderDetail->shipping_cost = $cartItem['shipping_cost'] ?? 0;
             $orderDetail->is_scheme = 0;
             $orderDetail->quantity = $quantity;
+            $offer = $this->appliedOffer($customer, $product, $productStock, $selectedBatch, $quantity, (float) $unitBasePrice, (float) $unitSalePrice);
+            if ($offer && OrderDetail::storesDiscountMaster()) {
+                $orderDetail->discount_master_id = $offer['discount_id'];
+                $orderDetail->discount_master_type = $offer['type'];
+            }
             if (($options['payment_status'] ?? 'unpaid') === 'paid') {
                 $orderDetail->payment_status = 'paid';
             }
@@ -1121,11 +1126,11 @@ class OrderPlacementService
         return GstState::isIntraState($stateBusiness, GstState::sellerStateName($billingCompany));
     }
 
-    protected function splitInvoice2Discount(?Product $product, ?ProductBatch $batch, float $rate, float $gap): array
+    protected function splitInvoice2Discount(?Product $product, ?ProductBatch $batch, float $rate, float $gap, ?string $masterType = null): array
     {
         if (!legacy_discounts_apply()) {
             // Unused discounts must not be printed: the split is what was really taken off.
-            $product = $batch = null;
+            return OrderDetail::discountSplit($rate, $gap, $masterType);
         }
 
         $bdPercent = 0.0;
@@ -1284,7 +1289,9 @@ class OrderPlacementService
             $chargedUnit = $saleUnit;
             $gap = max(0, $rate - $chargedUnit);
             $rawLineTax = round((float) ($line['tax'] ?? 0) * $paidQty, 3);
-            $split = $this->splitInvoice2Discount($product, $detailBatch, $rate, $gap);
+            $lineStock = $detailBatch?->stock ?? $product?->stocks?->where('variant', $line['variation'])->first();
+            $offer = $product ? $this->appliedOffer($customer, $product, $lineStock, $detailBatch, $paidQty, $rate, $chargedUnit) : null;
+            $split = $this->splitInvoice2Discount($product, $detailBatch, $rate, $gap, $offer['type'] ?? null);
             if (!empty($split['stacked'])) {
                 $chargedBase = $chargedUnit * max(0, $paidQty);
                 $chargedGstPercent = $chargedBase > 0 ? ($rawLineTax / $chargedBase) * 100 : 0.0;
@@ -2203,6 +2210,14 @@ class OrderPlacementService
                 $order->save();
             }
         }
+    }
+
+    /** MasterPricing::appliedTo as the customer being billed (staff place orders for them). */
+    protected function appliedOffer(?User $customer, ...$line): ?array
+    {
+        $find = fn () => MasterPricing::appliedTo(...$line);
+
+        return $customer ? $this->withPricingUser($customer, $find) : $find();
     }
 
     protected function withPricingUser(User $customer, callable $callback)

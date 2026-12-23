@@ -499,7 +499,6 @@
                 <span class="combined-discount-label">{{ translate('Discount Applied') }}:</span>
                 <span id="combined-discount-product" class="combined-discount-item d-none"></span>
                 <span id="combined-discount-batch" class="combined-discount-item d-none"></span>
-                <span id="combined-discount-total" class="combined-discount-item d-none"></span>
             </span>
         </div>
 

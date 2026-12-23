@@ -8,7 +8,7 @@ Things found while working on something else, kept here until we reach that mast
 - IDs never change and are never reused. New task = next free number.
 - Status: ⬜ open · 🔧 in progress · ✅ done (add date and branch) · ❌ dropped (add reason)
 
-**Next free ID: L-019**
+**Next free ID: L-020**
 
 ## Tags
 
@@ -35,11 +35,11 @@ Things found while working on something else, kept here until we reach that mast
 | ID | Status | Task | Where | Also touches | Added |
 |---|---|---|---|---|---|
 | L-001 | ✅ 2026-12-23 `sabir/discount-master-only` | **Done.** Original task: Batchwise discount is missing on product cards. Test: card ₹26.54, customer pays ₹21.67 | `resolveLowestListingPriceForStock` in `app/Http/Helpers.php` only looks at lots that have their own discount | `[BATCH]` `[STOREFRONT]` | 2026-12-23 |
-| L-002 | ⬜ | Cards show "Product 2% OFF" and "Batch 20% OFF" together when only one applies. A productwise discount is also labelled "Batch". The product page breakdown has the same problem in the code | `product_box_1`, `product_box_2`, `product_box_ready_list`, `frontend/layouts/app.blade.php` | `[STOREFRONT]` | 2026-12-23 |
-| L-003 | ⬜ | Product page "Discount Applied" badge never appears. Nothing switches it on | `#combined-discount-badge` in `product_details/details.blade.php` | `[STOREFRONT]` | 2026-12-23 |
+| L-002 | ✅ 2026-12-23 `sabir/discount-master-only` | **Done.** Original task: Cards show "Product 2% OFF" and "Batch 20% OFF" together when only one applies. A productwise discount is also labelled "Batch". The product page breakdown has the same problem in the code | `product_box_1`, `product_box_2`, `product_box_ready_list`, `frontend/layouts/app.blade.php` | `[STOREFRONT]` | 2026-12-23 |
+| L-003 | ✅ 2026-12-23 `sabir/discount-master-only` | **Done.** Original task: Product page "Discount Applied" badge never appears. Nothing switches it on | `#combined-discount-badge` in `product_details/details.blade.php` | `[STOREFRONT]` | 2026-12-23 |
 | L-004 | ⬜ | Scheme, Amountwise, Pointwise and Couponwise rows can be saved but never change a bill. Decide what each should do | `activeRows` in `app/Services/MasterPricing.php` | `[COUPON]` `[ORDER]` | 2026-12-23 |
 | L-005 | ⬜ | Quantity offers are not shown on cards, which only show the price for 1 piece | `product_listing_discount_breakdown` in `app/Http/Helpers.php` | `[STOREFRONT]` | 2026-12-23 |
-| L-006 | ⬜ | The discount ID is not saved on the order or named on the invoice | `app/Services/OrderPlacementService.php`, `invoice2.blade.php` | `[ORDER]` `[INVOICE]` | 2026-12-23 |
+| L-006 | 🔧 | **Partly done:** order lines now save the offer ID and type once `sqlupdates/order_details_discount_master.sql` has been run. Left: decide whether to print the offer code on the invoice. Original task: The discount ID is not saved on the order or named on the invoice | `app/Services/OrderPlacementService.php`, `invoice2.blade.php` | `[ORDER]` `[INVOICE]` | 2026-12-23 |
 
 ## Batch Master `[BATCH]`
 
@@ -66,7 +66,8 @@ Things found while working on something else, kept here until we reach that mast
 |---|---|---|---|---|---|
 | L-011 | ⬜ | Search suggestions can show a wrong price. Test: ₹10.14 shown, real price ₹18.28 | `ajax_search`, `search_content.blade.php`. Cause not confirmed yet | `[PRICE]` | 2026-12-23 |
 | L-012 | ⬜ | "Discount % High to Low" sorting ignores Discount Master and batch discounts | `Search2Controller.php`, `discount-desc` | `[DISCOUNT]` `[BATCH]` | 2026-12-23 |
-| L-013 | ⬜ | Small display gaps: the crossed-out old price on cards is hidden, and the cart does not mention the discount. Ask whether both should show | `product_box_*`, cart page | `[DISCOUNT]` | 2026-12-23 |
+| L-013 | ⬜ | Small display gaps: the crossed-out old price on cards is hidden, and the cart does not mention the discount. Ask whether both should show | `product_box_*`, cart page | `[DISCOUNT]` | 2026-12-23 |
+| L-019 | ⬜ | Product page logs a browser error "License expired". The page still works. Find which add-on it comes from | Console on `/product/dotmec-8`. Source not found yet | — | 2026-12-23 |
 
 ## Mobile app `[APP]`
 

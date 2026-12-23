@@ -512,7 +512,7 @@
         $product = $detail->product;
         if (!legacy_discounts_apply()) {
             // Print what was really taken off, not discounts saved on the product or lot.
-            $product = $batch = null;
+            return \App\Models\OrderDetail::discountSplit($rate, $gap, $detail->discount_master_type);
         }
         $bdPercent = 0.0;
         $pdPercent = 0.0;

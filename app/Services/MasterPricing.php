@@ -227,6 +227,22 @@ class MasterPricing
     }
 
     /**
+     * The Discount Master row behind a line already priced from $before down to $sale, or null when
+     * the line has no discount or the rate was set some other way.
+     *
+     * @return array{price: float, percent: float, discount_id: int, type: string}|null
+     */
+    public static function appliedTo($product, $stock, $batch, int $qty, float $before, float $sale): ?array
+    {
+        if ($before - $sale <= 0.0005) {
+            return null;
+        }
+        $best = self::bestDiscount($product, $stock, $batch, $qty, $before);
+
+        return $best && abs($best['price'] - $sale) < 0.006 ? $best : null;
+    }
+
+    /**
      * Discount Master offers changing this product's price today, for the view-only list on the
      * product page. One line per price list and quantity slab.
      *

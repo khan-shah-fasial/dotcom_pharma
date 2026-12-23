@@ -1310,13 +1310,21 @@
 
                         const productDiscountPercent = parseFloat(data?.product_discount_percent || 0);
                         const batchDiscountPercent = parseFloat(data?.batch_discount_percent || 0);
-                        const totalDiscountPercent = parseFloat(data?.total_discount_percent || 0);
                         const configuredTaxPercent = parseFloat(data?.configured_tax_percent || 0);
                         const hasFixedTaxComponent = Boolean(data?.has_fixed_tax_component);
                         const formatPercent = function(value) {
                             const n = Math.round((parseFloat(value || 0)) * 100) / 100;
                             return n.toString().replace(/\.00$/, '').replace(/(\.\d)0$/, '$1');
                         };
+
+                        // Only one offer applies at a time, so one of these is 0.
+                        $('#combined-discount-product')
+                            .text(@json(translate('Product')) + ' ' + formatPercent(productDiscountPercent) + '%')
+                            .toggleClass('d-none', productDiscountPercent <= 0);
+                        $('#combined-discount-batch')
+                            .text(@json(translate('Batch')) + ' ' + formatPercent(batchDiscountPercent) + '%')
+                            .toggleClass('d-none', batchDiscountPercent <= 0);
+                        $('#combined-discount-badge').toggleClass('d-none', productDiscountPercent <= 0 && batchDiscountPercent <= 0);
 
                         if ($('#savings-breakdown-card-wrap').length) {
                             const parseAmount = function (value) {
@@ -1326,7 +1334,7 @@
                             };
                             const appliedQty = Math.max(1, parseInt(data?.applied_quantity || $('#product_quantity').val() || 1, 10) || 1);
                             const breakdownMrp = parseAmount(data?.original_price);
-                            const breakdownRolePriceAfterProduct = Math.max(0, parseFloat(data?.resolved_price || 0));
+                            const breakdownRolePrice = Math.max(0, parseFloat(data?.resolved_base_price || 0));
                             const breakdownDiscountedPrice = Math.max(0, parseFloat(data?.resolved_sale_price || 0));
                             const breakdownFinalPrice = parseAmount(data?.per_piece_price);
                             let breakdownTaxAmount = parseAmount(data?.tax) / appliedQty;
@@ -1336,12 +1344,7 @@
                             if (breakdownTaxAmount <= 0 && breakdownFinalPrice > breakdownDiscountedPrice) {
                                 breakdownTaxAmount = breakdownFinalPrice - breakdownDiscountedPrice;
                             }
-                            let normalizedRolePrice = breakdownRolePriceAfterProduct > 0 ? breakdownRolePriceAfterProduct : breakdownDiscountedPrice;
-                            const productDiscountRatio = productDiscountPercent > 0 ? (productDiscountPercent / 100) : 0;
-                            // Rebuild pre-product-discount role price so combined % discount is represented correctly.
-                            if (productDiscountRatio > 0 && productDiscountRatio < 1 && normalizedRolePrice > 0) {
-                                normalizedRolePrice = normalizedRolePrice / (1 - productDiscountRatio);
-                            }
+                            const normalizedRolePrice = breakdownRolePrice > 0 ? breakdownRolePrice : breakdownDiscountedPrice;
                             const normalizedFinalPrice = breakdownFinalPrice > 0 ? breakdownFinalPrice : (breakdownDiscountedPrice + breakdownTaxAmount);
                             const breakdownRoleSave = Math.max(0, breakdownMrp - normalizedRolePrice);
                             const breakdownDiscountAmount = Math.max(0, normalizedRolePrice - breakdownDiscountedPrice);

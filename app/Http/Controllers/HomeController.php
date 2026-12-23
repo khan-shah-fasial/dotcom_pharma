@@ -1426,6 +1426,7 @@ class HomeController extends Controller
             'batch_discount_percent' => round((float) ($resolvedPricing['batch_discount_percent'] ?? 0), 2),
             'total_discount_percent' => round((float) ($resolvedPricing['discount_percent'] ?? 0), 2),
             'resolved_price' => (float) ($resolvedPricing['price'] ?? 0),
+            'resolved_base_price' => (float) ($resolvedPricing['before_productandbatch_discount'] ?? 0),
             'resolved_sale_price' => (float) ($resolvedPricing['sale_price'] ?? 0),
             'resolved_discount' => (float) ($resolvedPricing['discount'] ?? 0),
             'resolved_discount_percent' => (float) ($resolvedPricing['discount_percent'] ?? 0),
