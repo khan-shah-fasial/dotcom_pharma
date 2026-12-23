@@ -2156,8 +2156,10 @@ class OrderController extends Controller
                 $lockedOrder->packed_by = $validated['packed_by'] ?? null;
                 $lockedOrder->checked_by = $validated['checked_by'] ?? null;
                 $lockedOrder->billing_by = $validated['billing_by'] ?? null;
+                $oldAmountwise = (float) $lockedOrder->amountwise_discount;
                 $this->assignInvoiceAdjustments($lockedOrder, $validated);
-                $lockedOrder->grand_total = max(0, (float) $lockedOrder->grand_total - $oldShipping + $newShipping);
+                $amountwiseChange = (float) $lockedOrder->amountwise_discount - $oldAmountwise;
+                $lockedOrder->grand_total = max(0, (float) $lockedOrder->grand_total - $oldShipping + $newShipping - $amountwiseChange);
 
                 if ($validated['consignee_copy_status'] === 'not_attached') {
                     $lockedOrder->cc_attached_path = null;
@@ -2169,7 +2171,7 @@ class OrderController extends Controller
                 if ($lockedOrder->combined_order_id) {
                     $combinedOrder = CombinedOrder::whereKey($lockedOrder->combined_order_id)->lockForUpdate()->first();
                     if ($combinedOrder) {
-                        $combinedOrder->grand_total = max(0, (float) $combinedOrder->grand_total - $oldShipping + $newShipping);
+                        $combinedOrder->grand_total = max(0, (float) $combinedOrder->grand_total - $oldShipping + $newShipping - $amountwiseChange);
                         $combinedOrder->save();
                     }
                 }

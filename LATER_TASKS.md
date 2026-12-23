@@ -8,7 +8,7 @@ Things found while working on something else, kept here until we reach that mast
 - IDs never change and are never reused. New task = next free number.
 - Status: ⬜ open · 🔧 in progress · ✅ done (add date and branch) · ❌ dropped (add reason)
 
-**Next free ID: L-021**
+**Next free ID: L-023**
 
 ## Tags
 
@@ -37,9 +37,11 @@ Things found while working on something else, kept here until we reach that mast
 | L-001 | ✅ 2026-12-23 `sabir/discount-master-only` | **Done.** Original task: Batchwise discount is missing on product cards. Test: card ₹26.54, customer pays ₹21.67 | `resolveLowestListingPriceForStock` in `app/Http/Helpers.php` only looks at lots that have their own discount | `[BATCH]` `[STOREFRONT]` | 2026-12-23 |
 | L-002 | ✅ 2026-12-23 `sabir/discount-master-only` | **Done.** Original task: Cards show "Product 2% OFF" and "Batch 20% OFF" together when only one applies. A productwise discount is also labelled "Batch". The product page breakdown has the same problem in the code | `product_box_1`, `product_box_2`, `product_box_ready_list`, `frontend/layouts/app.blade.php` | `[STOREFRONT]` | 2026-12-23 |
 | L-003 | ✅ 2026-12-23 `sabir/discount-master-only` | **Done.** Original task: Product page "Discount Applied" badge never appears. Nothing switches it on | `#combined-discount-badge` in `product_details/details.blade.php` | `[STOREFRONT]` | 2026-12-23 |
-| L-004 | ⬜ | Scheme, Amountwise, Pointwise and Couponwise rows can be saved but never change a bill. Decide what each should do | `activeRows` in `app/Services/MasterPricing.php` | `[COUPON]` `[ORDER]` | 2026-12-23 |
+| L-004 | 🔧 | **Partly done:** Amountwise and Couponwise now come off the bill (`app/Services/BillOffers.php`). Left: Scheme and Pointwise rows can be saved but never change a bill. Decide what each should do | `activeRows` in `app/Services/MasterPricing.php` | `[COUPON]` `[ORDER]` | 2026-12-23 |
 | L-005 | ⬜ | Quantity offers are not shown on cards, which only show the price for 1 piece | `product_listing_discount_breakdown` in `app/Http/Helpers.php` | `[STOREFRONT]` | 2026-12-23 |
 | L-006 | 🔧 | **Partly done:** order lines now save the offer ID and type once `sqlupdates/order_details_discount_master.sql` has been run. Left: decide whether to print the offer code on the invoice. Original task: The discount ID is not saved on the order or named on the invoice | `app/Services/OrderPlacementService.php`, `invoice2.blade.php` | `[ORDER]` `[INVOICE]` | 2026-12-23 |
+| L-021 | ⬜ | Mobile app cart and orders do not use Amountwise or Couponwise offers yet; only the website and Add Order do. Do with L-014 before turning the app on | `Api/V2/CheckoutController.php`, `CartController.php`, `OrderController.php` | `[APP]` `[COUPON]` `[ORDER]` | 2026-12-23 |
+| L-022 | ⬜ | Discount Master coupons have no use limit, so one customer can use a code on every order until it ends. Decide if a limit is needed | `app/Services/BillOffers.php` | `[COUPON]` | 2026-12-23 |
 
 ## Batch Master `[BATCH]`
 

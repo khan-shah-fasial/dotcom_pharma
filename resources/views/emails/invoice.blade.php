@@ -166,6 +166,12 @@
 			            <th class="gry-color text-left">{{ translate('Total Tax') }}</th>
 			            <td class="currency">{{ single_price($order->orderDetails->sum('tax')) }}</td>
 			        </tr>
+			        @if ((float) $order->amountwise_discount > 0)
+			        <tr class="border-bottom">
+			            <th class="gry-color text-left">{{ translate('Bill Discount') }}</th>
+			            <td class="currency">-{{ single_price($order->amountwise_discount) }}</td>
+			        </tr>
+			        @endif
                     <tr class="border-bottom">
 			            <th class="gry-color text-left">{{ translate('Coupon') }}</th>
 			            <td class="currency">{{ single_price($order->coupon_discount) }}</td>

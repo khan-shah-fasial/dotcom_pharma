@@ -452,6 +452,7 @@
                         <tbody>
                             <tr><td>{{ translate('Product Subtotal') }}</td><td class="text-right">{{ $formatAmount($order->orderDetails->sum('price')) }}</td></tr>
                             <tr><td>{{ translate('Less: Product / Batch Wise Discount') }}</td><td class="text-right text-danger">- {{ $formatAmount($productDiscount) }}</td></tr>
+                            <tr><td>{{ translate('Less: Amountwise Discount') }}</td><td class="text-right text-danger">- {{ $formatAmount($order->amountwise_discount) }}</td></tr>
                             <tr><td>{{ translate('Less: Coupon / Additional Discount') }}</td><td class="text-right text-danger">- {{ $formatAmount($order->coupon_discount) }}</td></tr>
                             <tr><td>{{ translate('Add: Shipping / Freight') }}</td><td class="text-right">{{ $formatAmount($order->orderDetails->sum('shipping_cost')) }}</td></tr>
                             <tr><td>{{ translate('Total Tax Value') }}</td><td class="text-right">{{ $formatAmount($order->orderDetails->sum('tax')) }}</td></tr>

@@ -87,7 +87,10 @@ class OrderPlacementService
         });
 
         $this->assignBackendShippingCosts($lines, $request);
-        if ($request->boolean('additional_discount_enabled')) {
+        $couponCode = trim((string) $request->input('coupon_code'));
+        if ($couponCode !== '') {
+            $this->withPricingUser($customer, fn () => $this->applyAddOrderCoupon($customer, $lines, $couponCode, $request));
+        } elseif ($request->boolean('additional_discount_enabled')) {
             $this->applyBackendAdditionalDiscount(
                 $lines,
                 $request->input('additional_discount'),
@@ -128,7 +131,16 @@ class OrderPlacementService
         $this->assignBackendShippingCosts($lines, $request);
         $discountType = (string) $request->input('additional_discount_type', 'percent');
         $discountValue = $request->input('additional_discount');
-        if ($request->boolean('additional_discount_enabled')) {
+        $couponCode = trim((string) $request->input('coupon_code'));
+        $couponError = null;
+        if ($couponCode !== '') {
+            try {
+                $this->withPricingUser($customer, fn () => $this->applyAddOrderCoupon($customer, $lines, $couponCode, $request));
+            } catch (ValidationException $exception) {
+                // Keep the totals on screen and say why the code gives nothing.
+                $couponError = collect($exception->errors())->flatten()->first();
+            }
+        } elseif ($request->boolean('additional_discount_enabled')) {
             $this->applyBackendAdditionalDiscount(
                 $lines,
                 $discountValue,
@@ -143,7 +155,9 @@ class OrderPlacementService
             $customer,
             $request
         );
-        if ($request->boolean('additional_discount_enabled') && $summary['coupon_discount'] > 0) {
+        $summary['coupon_code'] = $couponCode;
+        $summary['coupon_error'] = $couponError;
+        if ($couponCode === '' && $request->boolean('additional_discount_enabled') && $summary['coupon_discount'] > 0) {
             $summary['additional_discount'] = [
                 'discount_type' => $discountType,
                 'discount_value' => (float) $discountValue,
@@ -209,6 +223,8 @@ class OrderPlacementService
         if ($lines->isEmpty()) {
             $this->fail('items', translate('Your cart is empty'));
         }
+
+        $this->withPricingUser($customer, fn () => $this->recheckCouponOffer($lines));
 
         $combinedOrder = DB::transaction(function () use ($customer, $lines, $request, $options) {
             $address = $options['shipping_address_model']
@@ -694,11 +710,17 @@ class OrderPlacementService
             ->pluck('coupon_code')
             ->first();
 
+        $order->amountwise_discount = $this->amountwiseDiscount($sellerProduct, $customer, $order->amountwise_discount, $couponDiscount);
+        $order->grand_total = round($order->grand_total - $order->amountwise_discount, 3);
+
         if ($couponDiscount > 0) {
             $order->coupon_discount = $couponDiscount;
             $order->grand_total = round($order->grand_total - $couponDiscount, 3);
 
             if ($couponCode != null) {
+                if (Schema::hasColumn($order->getTable(), 'coupon_code')) {
+                    $order->coupon_code = $couponCode;
+                }
                 $coupon = Coupon::where('code', $couponCode)->first();
                 if ($coupon) {
                     $couponUsage = new CouponUsage;
@@ -1445,7 +1467,7 @@ class OrderPlacementService
         $packForwarding = $request ? (float) $request->input('pack_forwarding_amount', 0) : 0.0;
         $insuranceCharges = $request ? (float) $request->input('insurance_amount', 0) : 0.0;
         $otherCharges = $request ? (float) $request->input('other_charges_amount', 0) : 0.0;
-        $amountwiseDiscount = $request ? (float) $request->input('amountwise_discount', 0) : 0.0;
+        $amountwiseDiscount = $this->amountwiseDiscount($lines, $customer, $request?->input('amountwise_discount'), $couponDiscount);
         $crDbAdjustment = $request ? (float) $request->input('cr_db_adjustment', 0) : 0.0;
 
         $printedTaxable = round(
@@ -1642,6 +1664,48 @@ class OrderPlacementService
         return $schemeAllocationsByGroup;
     }
 
+    /**
+     * The Amountwise discount on this bill: what staff typed on Add Order, else the Discount Master
+     * offer. Never more than the goods are worth after the coupon.
+     */
+    protected function amountwiseDiscount(Collection $lines, ?User $customer, $typed, float $couponDiscount): float
+    {
+        $find = fn () => BillOffers::amountwise($lines);
+        $discount = (float) $typed > 0
+            ? (float) $typed
+            : ($customer ? $this->withPricingUser($customer, $find) : $find());
+        $goods = (float) $lines->reject(fn ($line) => (bool) ($line['is_scheme'] ?? false))
+            ->sum(fn ($line) => cart_coupon_line_value($line));
+
+        return round(max(0, min($discount, $goods - $couponDiscount)), 3);
+    }
+
+    /** One or the other: both are stored and printed from the same order amount. */
+    protected function applyAddOrderCoupon(User $customer, Collection $lines, string $code, Request $request): void
+    {
+        if ($request->boolean('additional_discount_enabled') && (float) $request->input('additional_discount') > 0) {
+            $this->fail('coupon_code', translate('Use either a coupon code or an additional discount, not both.'));
+        }
+        $this->applyBackendCoupon($customer, $lines, $code);
+    }
+
+    /** A Discount Master coupon put on the cart earlier must still be running, and match the bill being ordered. */
+    protected function recheckCouponOffer(Collection $lines): void
+    {
+        $code = $lines->filter(fn ($line) => (float) ($line['discount'] ?? 0) > 0)->pluck('coupon_code')->filter()->first();
+        if (!$code || Coupon::where('code', $code)->exists()) {
+            return;
+        }
+        $offer = BillOffers::coupon($code);
+        $allocations = $offer ? BillOffers::couponAllocations($offer, $lines) : [];
+        if ($allocations === []) {
+            $this->fail('coupon_code', translate('This coupon can no longer be used on this order. Please remove it and try again.'));
+        }
+        foreach ($lines as $line) {
+            $line['discount'] = $allocations[(int) $line['id']] ?? 0;
+        }
+    }
+
     protected function applyBackendCoupon(User $customer, Collection $lines, string $couponCode, bool $throwOnInvalid = true): void
     {
         foreach ($lines as $line) {
@@ -1658,9 +1722,22 @@ class OrderPlacementService
         $userCoupon = null;
         $message = translate('This coupon is not applicable to your cart products!');
 
+        if (!$coupon && ($offer = BillOffers::coupon($couponCode))) {
+            $allocations = BillOffers::couponAllocations($offer, $lines);
+            if ($allocations === [] && $throwOnInvalid) {
+                $this->fail('coupon_code', translate('The bill total is outside the range for this coupon.'));
+            }
+            foreach ($lines as $line) {
+                $line->discount = $allocations[(int) $line->id] ?? 0;
+                $line->coupon_code = $line->discount > 0 ? trim((string) $offer->coupon_code) : null;
+                $line->coupon_applied = $line->discount > 0 ? 1 : 0;
+            }
+            return;
+        }
+
         if (!$coupon) {
             if ($throwOnInvalid) {
-                $this->fail('coupon_code', translate('Invalid coupon code.'));
+                $this->fail('coupon_code', translate('Invalid coupon code!'));
             }
             return;
         }

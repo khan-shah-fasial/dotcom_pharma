@@ -466,6 +466,16 @@
                                 {{ single_price($order->orderDetails->sum('shipping_cost')) }}
                             </td>
                         </tr>
+                        @if ((float) $order->amountwise_discount > 0)
+                        <tr>
+                            <td>
+                                <strong class="text-muted">{{ translate('Amountwise Discount') }} :</strong>
+                            </td>
+                            <td>
+                                -{{ single_price($order->amountwise_discount) }}
+                            </td>
+                        </tr>
+                        @endif
                         <tr>
                             <td>
                                 <strong class="text-muted">{{ translate('Coupon') }} :</strong>

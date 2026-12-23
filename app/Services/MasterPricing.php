@@ -367,6 +367,12 @@ class MasterPricing
         return $pills;
     }
 
+    /** Whether a row's product, category, group or expiry scope includes this lot, for the customer being priced. */
+    public static function rowCovers(DiscountMaster $row, $product, $stock, $batch): bool
+    {
+        return self::covers($row, $product, $stock, $batch, (int) (self::pricingUser()->id ?? 0), getCurrentUserRole() ?: 'customer');
+    }
+
     private static function covers(DiscountMaster $row, $product, $stock, $batch, int $userId, string $role): bool
     {
         $sheet = $row->sheetPayload();

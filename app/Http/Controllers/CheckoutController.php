@@ -186,7 +186,7 @@ class CheckoutController extends Controller
                 $cartItem->save();
             }
             $totalBeforeCoupon = $subtotal + $tax + $shipping;
-            $totalAfterCoupon = max(0, $totalBeforeCoupon - $coupon_discount);
+            $totalAfterCoupon = max(0, $totalBeforeCoupon - $coupon_discount - \App\Services\BillOffers::amountwise($carts));
             $referral_discount_preview = 0;
             $totalAfterReferral = $totalAfterCoupon;
             $total = Session::has('club_point') ? max(0, $totalAfterReferral - Session::get('club_point')) : $totalAfterReferral;
@@ -681,7 +681,14 @@ class CheckoutController extends Controller
             }
         }
 
-        if ($coupon != null && $canUseCoupon) {
+        if ($coupon == null && $user != null && \App\Services\BillOffers::coupon($request->code)) {
+            // A Couponwise offer from Discount Master.
+            $applied = \App\Services\BillOffers::applyCouponToCart($request->code, Cart::where('user_id', $user->id)->active()->get());
+            $response_message['response'] = $applied > 0 ? 'success' : 'warning';
+            $response_message['message'] = $applied > 0
+                ? translate('Coupon has been applied')
+                : translate('The bill total is outside the range for this coupon.');
+        } elseif ($coupon != null && $canUseCoupon) {
 
             //  Coupon expiry Check
             if($coupon->type != 'welcome_base') {

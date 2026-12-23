@@ -46,11 +46,12 @@ class CartController extends Controller
             'coupon_applied' => 0,
         ]);
 
+        $activeOwnerCarts = (clone $cartQuery)->where('owner_id', $ownerId)->active()->get();
         if (!$coupon) {
+            \App\Services\BillOffers::applyCouponToCart($couponApplied->coupon_code, $activeOwnerCarts);
             return;
         }
 
-        $activeOwnerCarts = (clone $cartQuery)->where('owner_id', $ownerId)->active()->get();
         $userCoupon = ($coupon->type === 'welcome_base' && auth()->user())
             ? auth()->user()->userCoupon
             : null;
@@ -719,6 +720,10 @@ class CartController extends Controller
                 $active_user_carts = $user_carts->toQuery()->whereIn($cartIdColumn, $cart_ids)->where('is_scheme', 0)->get();
                 if (count($active_user_carts) > 0) {
                     $coupon = Coupon::where('code', $coupon_code)->first();
+                    if (!$coupon) {
+                        \App\Services\BillOffers::applyCouponToCart($coupon_code, $active_user_carts);
+                        $active_user_carts = collect();
+                    }
                     $userCoupon = ($coupon && $coupon->type === 'welcome_base' && auth()->user())
                         ? auth()->user()->userCoupon
                         : null;

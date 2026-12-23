@@ -1238,9 +1238,17 @@ span#picker-info-stock-badge {
                             <label>{{ translate('Amountwise Discount') }}</label>
                             <input type="number" min="0" step="0.001" class="form-control" name="amountwise_discount" value="{{ old('amountwise_discount', 0) }}">
                             @error('amountwise_discount') <div class="text-danger small">{{ $message }}</div> @enderror
+                            <small class="text-muted">{{ translate('Leave 0 to use the Discount Master offer.') }}</small>
+                            <div id="amountwise-auto-message" class="small text-success"></div>
+                        </div>
+                        <div class="form-group">
+                            <label>{{ translate('Coupon Code') }}</label>
+                            <input type="text" class="form-control" name="coupon_code" id="order-coupon-code" maxlength="80" autocomplete="off" value="{{ old('coupon_code') }}">
+                            @error('coupon_code') <div class="text-danger small">{{ $message }}</div> @enderror
+                            <div id="order-coupon-message" class="small mt-1"></div>
                         </div>
                         <div class="form-group mb-0">
-                            <label>{{ translate('Coupon / Additional Discount') }}</label>
+                            <label>{{ translate('Additional Discount') }}</label>
                             <div class="row gutters-5">
                                 <div class="col-5">
                                     <label class="small mb-1">{{ translate('Discount') }}</label>
@@ -1577,6 +1585,10 @@ span#picker-info-stock-badge {
                                 <tr class="text-danger">
                                     <td>{{ translate('Less: Product / Batch Wise Discount') }}</td>
                                     <td class="text-right order-summary-value" id="summary-product-discount">0.000</td>
+                                </tr>
+                                <tr class="text-danger">
+                                    <td>{{ translate('Less: Amountwise Discount') }}</td>
+                                    <td class="text-right order-summary-value" id="summary-amountwise">0.000</td>
                                 </tr>
                                 <tr class="text-danger">
                                     <td>{{ translate('Less: Coupon / Additional Discount') }}</td>
@@ -3367,6 +3379,15 @@ span#picker-info-stock-badge {
                     $('#summary-product-discount').text(money(productDiscount));
                     $('#sidebar-product-batch-discount-display').val(money(productDiscount));
                     $('#summary-coupon').text(money(couponDiscount));
+                    $('#summary-amountwise').text(money(data.amountwise_discount));
+                    $('#amountwise-auto-message').text(
+                        Number($('input[name="amountwise_discount"]').val() || 0) <= 0 && Number(data.amountwise_discount || 0) > 0
+                            ? '{{ translate('Applied from Discount Master') }}: -' + money(data.amountwise_discount) : ''
+                    );
+                    $('#order-coupon-message')
+                        .toggleClass('text-danger', Boolean(data.coupon_error))
+                        .toggleClass('text-success', !data.coupon_error)
+                        .text(data.coupon_error || (data.coupon_code && couponDiscount > 0 ? '{{ translate('Applied') }}: -' + money(couponDiscount) : ''));
                     $('#summary-shipping').text(money(shippingBase));
                     $('#summary-taxable-value').text(money(taxableValue));
                     $('#summary-product-tax').text(money(productTax));
@@ -3733,6 +3754,16 @@ span#picker-info-stock-badge {
                 if (event.key === 'Enter') {
                     event.preventDefault();
                     $('#apply-additional-discount-btn').trigger('click');
+                }
+            });
+
+            $('#order-coupon-code, input[name="amountwise_discount"]').on('input change', function () {
+                debounce(function () {
+                    refreshSummary(false);
+                });
+            }).on('keydown', function (event) {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
                 }
             });
 

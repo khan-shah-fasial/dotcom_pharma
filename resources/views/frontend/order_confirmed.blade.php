@@ -250,6 +250,14 @@
                                                             <span>{{ single_price($order->orderDetails->sum('tax')) }}</span>
                                                         </td>
                                                     </tr>
+                                                    @if ((float) $order->amountwise_discount > 0)
+                                                    <tr>
+                                                        <th class="border-top-0 py-2">{{ translate('Bill Discount')}}</th>
+                                                        <td class="text-right border-top-0 pr-0 py-2">
+                                                            <span>-{{ single_price($order->amountwise_discount) }}</span>
+                                                        </td>
+                                                    </tr>
+                                                    @endif
                                                     <!-- Coupon Discount -->
                                                     <tr>
                                                         <th class="border-top-0 py-2">{{ translate('Coupon Discount')}}</th>

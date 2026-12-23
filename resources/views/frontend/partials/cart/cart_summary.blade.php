@@ -87,6 +87,14 @@
                         <td class="text-right pr-0 fs-14 pt-0 pb-2 text-dark border-top-0">{{ single_price($shipping) }}</td>
                     </tr>
                     @endif
+                    <!-- Amountwise offer from Discount Master -->
+                    @php $amountwise_discount = min(\App\Services\BillOffers::amountwise($carts), max(0, $subtotal - $coupon_discount)); @endphp
+                    @if ($amountwise_discount > 0)
+                        <tr class="cart-amountwise-discount">
+                            <th class="pl-0 fs-14 fw-400 pt-0 pb-2 text-dark border-top-0">{{ translate('Bill Discount') }}</th>
+                            <td class="text-right pr-0 fs-14 pt-0 pb-2 text-dark border-top-0">-{{ single_price($amountwise_discount) }}</td>
+                        </tr>
+                    @endif
                     <!-- Coupon Discount -->
                     @if ($coupon_discount > 0)
                         <tr class="cart-coupon-discount">
@@ -96,7 +104,7 @@
                     @endif
 
                     @php
-                        $total = $subtotal + $tax + $shipping;
+                        $total = $subtotal + $tax + $shipping - $amountwise_discount;
                         if ($coupon_discount > 0) {
                             $total -= $coupon_discount;
                         }
@@ -149,7 +157,7 @@
             <!-- Coupon System -->
             @if (get_setting('coupon_system') == 1)
                 <div class="mt-2 fs-12 text-muted">
-                    {{ translate('Coupon discount applies only to products without product or batch discounts. Products already discounted are excluded.') }}
+                    {{ translate('Some coupons do not apply to products that already have a product or batch discount.') }}
                 </div>
                 @if ($coupon_discount > 0 && $coupon_code)
                     <div class="mt-3">
