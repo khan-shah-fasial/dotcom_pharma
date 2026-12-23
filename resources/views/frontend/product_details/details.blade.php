@@ -39,6 +39,29 @@
         font-weight: 600;
     }
 
+    .variant-offer,
+    .batch-offer {
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: #e6f4ea;
+        color: #1b5e20;
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 1.3;
+        white-space: nowrap;
+    }
+
+    .variant-offer {
+        display: block;
+        margin-top: 4px;
+        text-align: center;
+    }
+
+    .batch-offer {
+        display: inline-block;
+        margin-left: 6px;
+    }
+
     .savings-breakdown-toggle {
         display: inline-flex;
         align-items: center;
@@ -494,6 +517,13 @@
             <span class="px-2 fw-500 fs-14 text-dark">Inclusive of all taxes</span>
         </div>
 
+        @php
+            // Schemes are not given in the cart or on the bill yet (LATER_TASKS L-004), so only localhost shows them.
+            $offerPills = \App\Services\MasterPricing::offerPills(
+                $detailedProduct,
+                in_array(request()->getHost(), ['localhost', '127.0.0.1'], true)
+            );
+        @endphp
         <div id="combined-discount-badge" class="col-12 pl-0 mt-2 pb-0 d-none">
             <span class="combined-discount-pill">
                 <span class="combined-discount-label">{{ translate('Discount Applied') }}:</span>
@@ -632,6 +662,12 @@
                                 ->filter()
                                 ->unique()
                                 ->values();
+                            $asPart = fn ($text) => '-' . strtolower(str_replace(' ', '', trim((string) $text))) . '-';
+                            // An offer belongs on a button only when one option group decides the size.
+                            $choiceGroups = collect(json_decode($detailedProduct->choice_options ?? '[]') ?: [])
+                                ->filter(fn ($choice) => collect($choice->values)
+                                    ->filter(fn ($value) => $visibleVariantParts->contains(trim($asPart($value), '-')))->count() > 1)
+                                ->count() + (count(json_decode($detailedProduct->colors ?? '[]') ?: []) > 1 ? 1 : 0);
                         @endphp
                         <!-- Choice Options -->
                         @if ($detailedProduct->choice_options != null)
@@ -654,7 +690,7 @@
                                         </div>
                                     </div>
                                     <div class="col-sm-12">
-                                        <div class="aiz-radio-inline d-flex flex-wrap align-items-center">
+                                        <div class="aiz-radio-inline d-flex flex-wrap align-items-start">
                                             @php
                                                 $sortedValues = $visibleValues
                                                     ->sortBy(function ($val) {
@@ -679,6 +715,11 @@
                                                         style="border-radius:5px !important">
                                                         {{ str_replace('_', ' ', $value) }}
                                                     </span>
+                                                    @foreach ($offerPills as $pill)
+                                                        @if (($choiceGroups <= 1 && ($choiceGroups === 0 || $visibleValues->count() > 1)) && str_contains($asPart($pill['variant']), $asPart($value)))
+                                                            <span class="variant-offer">{{ $pill['text'] }}</span>
+                                                        @endif
+                                                    @endforeach
                                                 </label>
                                             @endforeach
                                         </div>
@@ -740,7 +781,7 @@
 
                         <!-- Quantity + Add to cart -->
                         <div class="row no-gutters">
-                            <div class="col-md-3 col-12 pl-0 mt-md-3 mt-0 pb-0">
+                            <div class="col-md-auto col-12 pl-0 mt-md-3 mt-0 pb-0">
                                 {{--  --}}
                                 <div class="">
                                     <div class="fw-500 fs-14 text-dark mt-2 mb-2">{{ translate('Quantity') }}</div>
@@ -748,7 +789,7 @@
                                 <div class="">
                                     <div class="product-quantity d-flex align-items-center">
                                         <div class="row no-gutters align-items-center aiz-plus-minus mr-3"
-                                            style="width: 130px; border: 1px solid #dfdfdf">
+                                            style="width: 140px; flex-shrink: 0; border: 1px solid #dfdfdf">
                                             <button
                                                 class="btn col-auto btn-icon btn-sm btn-light rounded-0 new-bg-color"
                                                 type="button" data-type="minus" data-field="quantity" disabled="">
@@ -792,7 +833,7 @@
                                 </div>
                                 {{--  --}}
                             </div>
-                            <div class="col-md-9 col-12 pl-0 mt-md-3 mt-2 pb-0">
+                            <div class="col-md col-12 pl-0 mt-md-3 mt-2 pb-0">
                                 <!-- Total Price -->
                                 <div class="" id="chosen_price_div">
                                     <div class="">

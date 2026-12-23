@@ -957,7 +957,8 @@
         });
         
         // Handle quantity changes separately
-        $('#option-choice-form input[name="quantity"]').on('change input', function(){
+        // On change only: correcting each keystroke made it impossible to type e.g. 50 when the minimum is 36.
+        $('#option-choice-form input[name="quantity"]').on('change', function(){
             const $qtyInput = $(this);
             const minQty = parseInt($qtyInput.attr('min'), 10) || 1;
             const maxQty = parseInt($qtyInput.attr('max'), 10);
@@ -1283,6 +1284,10 @@
                             isUpdatingBatch = false; // Reset flag on variant change
                         }
                         
+                        if (isNewVariant && currentQty !== requestedQty) {
+                            // This answer was priced for the previous size's quantity, so ask again with the new one.
+                            pendingVariantPriceRequest = true;
+                        }
                         lastVariantKey = data?.variation;
                         $('#weight-volume-product-details').html(data?.weight_volume ?? '-');
 
@@ -1506,7 +1511,7 @@
                                             value: batch.id,
                                             text: optionText,
                                             disabled: batch.is_selectable === false || batch.is_expired
-                                        })
+                                        }).attr('data-offer', batch.offer_label || '')
                                     );
                                 });
 
@@ -1537,7 +1542,15 @@
                                 if ($batchDropdown.hasClass('select2-hidden-accessible')) {
                                     $batchDropdown.select2('destroy');
                                 }
+                                const batchWithOffer = function(option) {
+                                    const offer = option.element ? $(option.element).attr('data-offer') : '';
+                                    return offer
+                                        ? $('<span>').text(option.text).append($('<span class="batch-offer">').text(offer))
+                                        : option.text;
+                                };
                                 $batchDropdown.select2({
+                                    templateResult: batchWithOffer,
+                                    templateSelection: batchWithOffer,
                                     width: '100%',
                                     minimumResultsForSearch: 0,
                                     placeholder: $batchDropdown.data('placeholder') || 'Search batch code'

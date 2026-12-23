@@ -299,6 +299,74 @@ class MasterPricing
         return $offers;
     }
 
+    /**
+     * Short offer labels for the customer's product page, one per size and offer, so every offer
+     * shows without switching size. Product and batch ones are what this customer is charged.
+     *
+     * @return array<int, array{variant: string, type: string, text: string}>
+     */
+    public static function offerPills($product, bool $withSchemes = false): array
+    {
+        $pills = [];
+        $stocks = $product->stocks->filter(fn ($stock) => !($stock->is_hidden ?? false));
+
+        foreach ($stocks as $stock) {
+            $variant = trim((string) $stock->variant);
+            $qty = max(1, (int) ($stock->min_qty ?? $product->min_qty ?? 1));
+            $batches = valid_batches_for_stock($stock);
+            foreach ($batches->isEmpty() ? [null] : $batches as $batch) {
+                $price = resolvePrice($product, $stock, $batch, $qty);
+                if (empty($price['discount_master_id'])) {
+                    continue;
+                }
+                $type = $price['has_batch_offer'] ? 'batch' : 'product';
+                $text = translate($type === 'batch' ? 'Batch' : 'Product') . ' ' . round($price['discount_percent'], 2) . '%';
+                $pills[$variant . '|' . $text] = compact('variant', 'type', 'text');
+            }
+        }
+
+        return array_values($withSchemes ? $pills + self::schemePills($stocks, $product) : $pills);
+    }
+
+    private static function schemePills($stocks, $product): array
+    {
+        if (!Schema::hasTable('discount_masters')) {
+            return [];
+        }
+        $today = now()->toDateString();
+        $rows = DiscountMaster::query()->where('status', 1)->where('discount_type', 'schemewise')
+            ->where(fn ($q) => $q->whereNull('from_date')->orWhereDate('from_date', '<=', $today))
+            ->where(fn ($q) => $q->whereNull('to_date')->orWhereDate('to_date', '>=', $today))
+            ->get();
+        $user = self::pricingUser();
+        $role = getCurrentUserRole() ?: 'customer';
+        $pills = [];
+
+        foreach ($rows as $row) {
+            foreach ($stocks as $stock) {
+                if (!self::covers($row, $product, $stock, null, $user ? (int) $user->id : 0, $role)) {
+                    continue;
+                }
+                $variant = trim((string) $stock->variant);
+                foreach ((array) ($row->sheetPayload()['roles'] ?? []) as $list) {
+                    if (!in_array((string) ($list['role_key'] ?? ''), ['', $role], true)) {
+                        continue;
+                    }
+                    foreach ((array) ($list['slabs'] ?? []) as $slab) {
+                        $buy = (float) ($slab['qty'] ?? 0);
+                        $free = (float) ($slab['free_qty'] ?? 0);
+                        if ($buy > 0 && $free > 0) {
+                            $text = translate('Scheme') . ' ' . $buy . '+' . $free . ' ' . translate('free');
+                            $pills[$variant . '|' . $text] = ['variant' => $variant, 'type' => 'scheme', 'text' => $text];
+                        }
+                    }
+                }
+            }
+        }
+
+        return $pills;
+    }
+
     private static function covers(DiscountMaster $row, $product, $stock, $batch, int $userId, string $role): bool
     {
         $sheet = $row->sheetPayload();

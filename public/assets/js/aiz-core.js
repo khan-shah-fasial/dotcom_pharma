@@ -2703,23 +2703,16 @@ $.fn.toggleAttr = function (attr, attr1, attr2) {
                             .siblings("[data-type='minus']")
                             .removeAttr("disabled");
                     } else {
-                        alert(
-                            translate(
-                                "Sorry, the minimum limit has been reached"
-                            )
-                        );
+                        AIZ.plugins.notify("warning", "Minimum quantity is " + minValue);
                         $(this).val(minValue);
+                        valueCurrent = minValue;
                     }
                     if (valueCurrent <= maxValue) {
                         $(this)
                             .siblings("[data-type='plus']")
                             .removeAttr("disabled");
                     } else {
-                        alert(
-                            translate(
-                                "Sorry, the maximum limit has been reached"
-                            )
-                        );
+                        AIZ.plugins.notify("warning", "Maximum quantity is " + maxValue);
                         $(this).val(maxValue);
                     }
 

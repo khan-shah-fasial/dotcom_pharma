@@ -1257,7 +1257,8 @@ class OrderPlacementService
             &$paidQtyTotal,
             &$schemeQtyTotal,
             $schemeQtyByGroup,
-            $isMaharashtra
+            $isMaharashtra,
+            $customer
         ) {
             $product = Product::with(['brand', 'main_category', 'stocks'])->find($line['product_id']);
             $detailBatch = !empty($line['batch_id']) ? ProductBatch::find($line['batch_id']) : null;

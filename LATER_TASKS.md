@@ -8,7 +8,7 @@ Things found while working on something else, kept here until we reach that mast
 - IDs never change and are never reused. New task = next free number.
 - Status: ⬜ open · 🔧 in progress · ✅ done (add date and branch) · ❌ dropped (add reason)
 
-**Next free ID: L-020**
+**Next free ID: L-021**
 
 ## Tags
 
@@ -46,6 +46,7 @@ Things found while working on something else, kept here until we reach that mast
 | ID | Status | Task | Where | Also touches | Added |
 |---|---|---|---|---|---|
 | L-007 | ⬜ | List shows expired offers: 13 batches of SKU id 4692 hold 9%, 5% and 23%, but those offers ended in October | `attachListingDiscounts` in `BatchMasterController.php` has no date check, and old values are saved on the rows | `[DISCOUNT]` | 2026-12-23 |
+| L-020 | ⬜ | Invoice prints the product's old expiry (DOTMEC shows 01-25) when the batch has no expiry saved. 1,620 in-stock batches have none. Print a dash instead, and get the real dates | Line 650 of `resources/views/backend/invoices/invoice2.blade.php` | `[INVOICE]` | 2026-12-23 |
 
 ## Coupon `[COUPON]`
 
@@ -66,7 +67,7 @@ Things found while working on something else, kept here until we reach that mast
 |---|---|---|---|---|---|
 | L-011 | ⬜ | Search suggestions can show a wrong price. Test: ₹10.14 shown, real price ₹18.28 | `ajax_search`, `search_content.blade.php`. Cause not confirmed yet | `[PRICE]` | 2026-12-23 |
 | L-012 | ⬜ | "Discount % High to Low" sorting ignores Discount Master and batch discounts | `Search2Controller.php`, `discount-desc` | `[DISCOUNT]` `[BATCH]` | 2026-12-23 |
-| L-013 | ⬜ | Small display gaps: the crossed-out old price on cards is hidden, and the cart does not mention the discount. Ask whether both should show | `product_box_*`, cart page | `[DISCOUNT]` | 2026-12-23 |
+| L-013 | ⬜ | Small display gaps: the crossed-out old price on cards is hidden, and the cart does not mention the discount. Ask whether both should show | `product_box_*`, cart page | `[DISCOUNT]` | 2026-12-23 |
 | L-019 | ⬜ | Product page logs a browser error "License expired". The page still works. Find which add-on it comes from | Console on `/product/dotmec-8`. Source not found yet | — | 2026-12-23 |
 
 ## Mobile app `[APP]`

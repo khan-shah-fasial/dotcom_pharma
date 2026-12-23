@@ -148,6 +148,30 @@ class DiscountMasterInvoiceAndProductPageTest extends TestCase
         $this->assertEqualsWithDelta(0, $this->printed($line, $other), 0.001);
     }
 
+    /**
+     * The Add Order screen: the price box for one product, and the totals table.
+     *
+     * @dataProvider types
+     */
+    public function test_add_order_preview_shows_the_offer(string $type): void
+    {
+        $this->offer($type, 10, 6);
+        $item = ['product_id' => self::PRODUCT, 'stock_id' => self::STOCK, 'batch_id' => self::BATCH, 'variation' => '100ml', 'quantity' => 6];
+        $base = ['customer_id' => self::CUSTOMER, 'company_id' => 1, 'document_type' => 'sales_invoice'];
+        $this->actingAs(User::where('user_type', 'admin')->firstOrFail());
+        $service = app(\App\Services\OrderPlacementService::class);
+
+        $quote = $service->quoteBackendLine(\Illuminate\Http\Request::create('/', 'POST', $base + $item));
+        $rate = (float) $quote['before_productandbatch_discount'];
+        $this->assertGreaterThan(0, $rate);
+        $this->assertEqualsWithDelta($rate * 0.9, (float) $quote['sale_price'], 0.001);
+
+        $summary = $service->summarizeBackendRequest(\Illuminate\Http\Request::create('/', 'POST', $base + ['items' => [$item]]));
+        $off = round($rate * 0.1 * 6, 2);
+        $this->assertEqualsWithDelta($type === 'productwise' ? $off : 0, (float) $summary['productwise_discount'], 0.02);
+        $this->assertEqualsWithDelta($type === 'batchwise' ? $off : 0, (float) $summary['batchwise_discount'], 0.02);
+    }
+
     public function test_quantity_below_the_offer_gets_no_discount(): void
     {
         $this->offer('batchwise', 10, 12);

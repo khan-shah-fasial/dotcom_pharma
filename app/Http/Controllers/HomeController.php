@@ -1334,10 +1334,13 @@ class HomeController extends Controller
             $batchRolePrice = $batch->role_price ?? [];
             $batchExpired = is_batch_expired($batch);
             $batchSelectable = !$batchExpired && (int) ($batch->qty ?? 0) > 0;
+            $batchPricing = $batchSelectable ? resolvePrice($product, $product_stock, $batch, $appliedQty) : [];
+            $batchOfferPercent = round((float) ($batchPricing['batch_discount_percent'] ?? 0), 2);
 
             $batchesData[] = [
                 'id' => $batch->id,
                 'batch' => $batch->batch,
+                'offer_label' => $batchOfferPercent > 0 ? $batchOfferPercent . '% ' . translate('off') : '',
                 'mrp_price' => $batch->mrp_price,
                 'mrp_price_formatted' => single_price($batch->mrp_price),
                 'qty' => $batch->qty,
