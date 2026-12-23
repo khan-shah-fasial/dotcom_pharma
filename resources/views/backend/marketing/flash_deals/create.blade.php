@@ -2,6 +2,7 @@
 
 @section('content')
 
+@include('backend.inc.unused_discount_notice')
 <div class="row">
     <div class="col-lg-10 mx-auto">
         <div class="card">

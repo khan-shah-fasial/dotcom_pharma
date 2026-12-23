@@ -16,6 +16,8 @@ class BackendOrderPricingTest extends TestCase
 {
     public function test_batch_discount_replaces_product_discount_for_backend_order_rate(): void
     {
+        config(['app.legacy_discounts' => true]);
+
         $product = new Product([
             'discount' => 2,
             'discount_type' => 'percent',

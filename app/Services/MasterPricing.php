@@ -133,7 +133,7 @@ class MasterPricing
     public static function cacheScope(): string
     {
         $user = self::pricingUser();
-        $scope = (getCurrentUserRole() ?? 'guest') . '_pv' . self::version();
+        $scope = (getCurrentUserRole() ?? 'guest') . '_pv' . self::version() . (legacy_discounts_apply() ? '' : '_dm');
         if ($user && self::customerHasOwnDiscounts((int) $user->id)) {
             $scope .= '_u' . (int) $user->id;
         }
@@ -176,7 +176,7 @@ class MasterPricing
      * The lowest unit price any active Discount Master row gives on $baseRate (the role rate before
      * product/batch offers), or null when none applies.
      *
-     * @return array{price: float, percent: float, discount_id: int}|null
+     * @return array{price: float, percent: float, discount_id: int, type: string}|null
      */
     public static function bestDiscount($product, $stock, $batch, int $qty, float $baseRate): ?array
     {
@@ -218,11 +218,69 @@ class MasterPricing
                     'price' => $price,
                     'percent' => (($baseRate - $price) / $baseRate) * 100,
                     'discount_id' => (int) $row->id,
+                    'type' => (string) $row->discount_type,
                 ];
             }
         }
 
         return $best;
+    }
+
+    /**
+     * Discount Master offers changing this product's price today, for the view-only list on the
+     * product page. One line per price list and quantity slab.
+     *
+     * @return array<int, array<string, string|int>>
+     */
+    public static function offersForProduct($product): array
+    {
+        $offers = [];
+        foreach (self::activeRows() as $row) {
+            $sheet = $row->sheetPayload();
+            $scopeRole = trim((string) ($sheet['scope_role'] ?? ''));
+            $variants = [];
+            foreach ($product->stocks as $stock) {
+                foreach ($stock->batches->isEmpty() ? [null] : $stock->batches as $batch) {
+                    if (self::covers($row, $product, $stock, $batch, (int) $row->customer_id, $scopeRole)) {
+                        $label = trim((string) $stock->variant) ?: translate('This product');
+                        $variants[] = $row->discount_type === 'batchwise' && $batch
+                            ? $label . ' (' . translate('Batch') . ' ' . ($batch->batch ?: '-') . ')'
+                            : $label;
+                    }
+                }
+            }
+            if ($variants === []) {
+                continue;
+            }
+            $variants = array_values(array_unique($variants));
+            if ($row->discount_type !== 'batchwise' && count($variants) > 1 && count($variants) === $product->stocks->count()) {
+                $variants = [translate('All variants')];
+            }
+
+            foreach (self::slabsOf($row) as $slab) {
+                $isPercent = ($slab['value_type'] ?? 'flat') === 'percent';
+                $value = (float) ($slab[$isPercent ? 'percent' : 'amount'] ?? 0);
+                if ($value <= 0) {
+                    continue;
+                }
+                $role = $slab['role'] ?: $scopeRole;
+                $from = (float) ($slab['qty'] ?? 0);
+                $to = (float) ($slab['qty_to'] ?? 0);
+                $offers[] = [
+                    'id' => (int) $row->id,
+                    'code' => (string) $row->discount_code,
+                    'type' => $row->discountTypeLabel(),
+                    'applies_to' => implode(', ', $variants),
+                    'price_list' => $role === '' ? translate('All') : (DiscountMaster::ROLE_KEYS[$role] ?? $role),
+                    'customer' => $row->customer_id ? $row->customerDisplayName() : '',
+                    'quantity' => $to > 0 ? ($from + 0) . ' - ' . ($to + 0) : (max(1, $from) + 0) . '+',
+                    'discount' => $isPercent ? ($value + 0) . '%' : single_price($value),
+                    'dates' => (optional($row->from_date)->format('d-m-Y') ?: '-') . ' ' . translate('to') . ' ' . (optional($row->to_date)->format('d-m-Y') ?: '-'),
+                ];
+            }
+        }
+
+        return $offers;
     }
 
     private static function covers(DiscountMaster $row, $product, $stock, $batch, int $userId, string $role): bool
@@ -308,40 +366,40 @@ class MasterPricing
         return false;
     }
 
-    /** The slab for this price list and quantity: the highest "from qty" the order reaches. */
-    private static function slabFor(DiscountMaster $row, string $role, int $qty): ?array
+    /** Every slab on the row, each with the price list it is for ('' = all). */
+    private static function slabsOf(DiscountMaster $row): array
     {
         $roles = $row->sheetPayload()['roles'] ?? [];
-        $slabs = [];
-
-        if (is_array($roles) && $roles !== []) {
-            foreach ($roles as $entry) {
-                if (!is_array($entry)) {
-                    continue;
-                }
-                $key = trim((string) ($entry['role_key'] ?? ''));
-                if ($key !== '' && $key !== $role) {
-                    continue;
-                }
-                foreach ((array) ($entry['slabs'] ?? []) as $slab) {
-                    if (is_array($slab)) {
-                        $slabs[] = $slab;
-                    }
-                }
-            }
-        } else {
-            $key = trim((string) $row->role_key);
-            if ($key !== '' && $key !== $role) {
-                return null;
-            }
-            $slabs[] = [
+        if (!is_array($roles) || $roles === []) {
+            return [[
+                'role' => trim((string) $row->role_key),
                 'qty' => $row->qty_slab_from,
                 'qty_to' => $row->qty_slab_to,
                 'value_type' => $row->value_type,
                 'amount' => $row->value_amount,
                 'percent' => $row->value_percent,
-            ];
+            ]];
         }
+
+        $slabs = [];
+        foreach ($roles as $entry) {
+            if (!is_array($entry)) {
+                continue;
+            }
+            foreach ((array) ($entry['slabs'] ?? []) as $slab) {
+                if (is_array($slab)) {
+                    $slabs[] = ['role' => trim((string) ($entry['role_key'] ?? ''))] + $slab;
+                }
+            }
+        }
+
+        return $slabs;
+    }
+
+    /** The slab for this price list and quantity: the highest "from qty" the order reaches. */
+    private static function slabFor(DiscountMaster $row, string $role, int $qty): ?array
+    {
+        $slabs = array_filter(self::slabsOf($row), fn ($slab) => $slab['role'] === '' || $slab['role'] === $role);
 
         $picked = null;
         $pickedFrom = -1.0;

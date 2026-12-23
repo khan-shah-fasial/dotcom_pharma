@@ -142,6 +142,13 @@ return [
     'mobile_api' => (bool) env('MOBILE_API_ENABLED', false),
 
     /*
+     | Discounts come from Discount Master only. The older ones (on the product, on a lot, from a
+     | flash deal or category-wise discount) stay saved but do not change any price. True brings
+     | them back; when both apply, the customer gets the lower price.
+     */
+    'legacy_discounts' => (bool) env('LEGACY_DISCOUNTS_ENABLED', false),
+
+    /*
     |--------------------------------------------------------------------------
     | Autoloaded Service Providers
     |--------------------------------------------------------------------------

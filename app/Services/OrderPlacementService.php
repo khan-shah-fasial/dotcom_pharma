@@ -936,7 +936,8 @@ class OrderPlacementService
                     $batch,
                     $quantity,
                     $manualBasePrice,
-                    $resolvedPrice
+                    $resolvedPrice,
+                    $stock
                 );
             } elseif ($hasManualSalePrice) {
                 if (!is_numeric($item['sale_price']) || (float) $item['sale_price'] < 0) {
@@ -1045,42 +1046,55 @@ class OrderPlacementService
     }
 
     /**
-     * Apply the configured product and batch discounts to a manually entered
-     * backend rate. The Create Order field represents the pre-discount PTS
-     * rate, matching the invoice calculation sheet.
+     * Apply the discount to a manually entered backend rate. The Create Order field is the
+     * pre-discount PTS rate, so a typed rate gets the same Discount Master offer as an automatic one.
      */
     protected function discountBackendBasePrice(
         Product $product,
         ?ProductBatch $batch,
         int $quantity,
         float $basePrice,
-        array $resolvedPrice
+        array $resolvedPrice,
+        ?ProductStock $stock = null
     ): float {
         if ($basePrice <= 0) {
             return 0.0;
         }
 
+        $price = $this->legacyDiscountedBasePrice($product, $batch, $quantity, $basePrice, $resolvedPrice);
+        $master = ($product->auction_product ?? false)
+            ? null
+            : MasterPricing::bestDiscount($product, $stock ?: $batch?->stock, $batch, $quantity, $basePrice);
+
+        return round(max(0, $master ? min($price, $master['price']) : $price), 3);
+    }
+
+    /** The older discounts saved on the lot or product. Off unless legacy_discounts is on. */
+    private function legacyDiscountedBasePrice(Product $product, ?ProductBatch $batch, int $quantity, float $basePrice, array $resolvedPrice): float
+    {
+        if (!legacy_discounts_apply()) {
+            return $basePrice;
+        }
+
         // A valid batch discount takes precedence over the product discount.
         if ($batch && isBatchDiscountValid($batch, $quantity)) {
             $batchDiscount = max(0, (float) ($batch->discount ?? 0));
-            $discountedPrice = $batch->discount_type === 'percent'
+
+            return $batch->discount_type === 'percent'
                 ? $basePrice - (($basePrice * min(100, $batchDiscount)) / 100)
                 : $basePrice - $batchDiscount;
-
-            return round(max(0, $discountedPrice), 3);
         }
 
-        $discountedPrice = $basePrice;
-        $productDiscountIsActive = (float) ($resolvedPrice['product_discount_percent'] ?? 0) > 0;
-
-        if ($productDiscountIsActive && $product->discount_type === 'percent') {
-            $productPercent = min(99.99, max(0, (float) ($product->discount ?? 0)));
-            $discountedPrice = $basePrice - (($basePrice * $productPercent) / 100);
-        } elseif ($productDiscountIsActive && $product->discount_type === 'amount') {
-            $discountedPrice = max(0, $basePrice - max(0, (float) ($product->discount ?? 0)));
+        if ((float) ($resolvedPrice['product_discount_percent'] ?? 0) > 0) {
+            if ($product->discount_type === 'percent') {
+                return $basePrice - (($basePrice * min(99.99, max(0, (float) ($product->discount ?? 0)))) / 100);
+            }
+            if ($product->discount_type === 'amount') {
+                return $basePrice - max(0, (float) ($product->discount ?? 0));
+            }
         }
 
-        return round(max(0, $discountedPrice), 3);
+        return $basePrice;
     }
 
     /**
@@ -1109,6 +1123,11 @@ class OrderPlacementService
 
     protected function splitInvoice2Discount(?Product $product, ?ProductBatch $batch, float $rate, float $gap): array
     {
+        if (!legacy_discounts_apply()) {
+            // Unused discounts must not be printed: the split is what was really taken off.
+            $product = $batch = null;
+        }
+
         $bdPercent = 0.0;
         $pdPercent = 0.0;
         $bdUnit = 0.0;

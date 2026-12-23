@@ -21,7 +21,7 @@ class ProductCollection extends ResourceCollection
                     'todays_deal' => (int) $data->todays_deal,
                     'featured' => (int) $data->featured,
                     'unit' => $data->unit,
-                    'discount' => (float) $data->discount,
+                    'discount' => legacy_discounts_apply() ? (float) $data->discount : 0.0,
                     'discount_type' => $data->discount_type,
                     'rating' => (float) $data->rating,
                     'sales' => (int) $data->num_of_sale,

@@ -37,6 +37,7 @@
         </div>
     </div>
 </div>
+@include('backend.inc.unused_discount_notice')
 <div class="card">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center">
         <div class="mb-2">

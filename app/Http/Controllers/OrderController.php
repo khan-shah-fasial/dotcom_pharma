@@ -664,9 +664,9 @@ class OrderController extends Controller
                             'manufacturing_date' => $batch->manufacturing_date,
                             'product_exp_date' => $batch->product_exp_date,
                             'stock_upload_date' => optional($batch->created_at)->toDateString(),
-                            'discount' => (float) ($batch->discount ?? 0),
+                            'discount' => legacy_discounts_apply() ? (float) ($batch->discount ?? 0) : 0.0,
                             'discount_type' => $batch->discount_type,
-                            'discount_active' => (bool) ($batch->discount_active ?? false),
+                            'discount_active' => legacy_discounts_apply() && ($batch->discount_active ?? false),
                         ];
                     })->values();
 

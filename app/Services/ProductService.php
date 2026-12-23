@@ -71,7 +71,7 @@ class ProductService
         }
         $discount_start_date = null;
         $discount_end_date   = null;
-        if ($collection['date_range'] != null) {
+        if ($collection->get('date_range') != null) {
             $date_var               = explode(" to ", $collection['date_range']);
             $discount_start_date = strtotime($date_var[0]);
             $discount_end_date   = strtotime($date_var[1]);
@@ -290,9 +290,10 @@ class ProductService
             }
             $collection['meta_hashtag'] = implode(',', $metaHashtags);
         }
-        $discount_start_date = null;
-        $discount_end_date   = null;
-        if ($collection['date_range'] != null) {
+        // No discount fields on the form (they are view only): keep what is saved.
+        $discount_start_date = $collection->has('date_range') ? null : $product->discount_start_date;
+        $discount_end_date   = $collection->has('date_range') ? null : $product->discount_end_date;
+        if ($collection->get('date_range') != null) {
             $date_var               = explode(" to ", $collection['date_range']);
             $discount_start_date = strtotime($date_var[0]);
             $discount_end_date   = strtotime($date_var[1]);

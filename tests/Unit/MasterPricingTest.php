@@ -201,4 +201,69 @@ class MasterPricingTest extends TestCase
         $this->assertNull(MasterPricing::bestDiscount($product, $stock, $batch, 4, 100));
         $this->assertEqualsWithDelta(80.0, MasterPricing::bestDiscount($product, $stock, $batch, 5, 100)['price'], 0.0001);
     }
+
+    /** The goods with an old 5% product discount and an old 10% lot discount saved on them. */
+    private function goodsWithOldDiscounts(): array
+    {
+        [$product, $stock, $batch] = $this->goods();
+        $product->forceFill(['discount' => 5, 'discount_type' => 'percent', 'auction_product' => 0, 'wholesale_product' => 0]);
+        $stock->setRelation('wholesalePrices', collect());
+        $batch->forceFill([
+            'role_price' => json_encode(['pts' => 100]), 'qty' => 1000,
+            'discount' => 10, 'discount_type' => 'percent', 'discount_active' => 1,
+        ]);
+        $batch->setRelation('stock', $stock);
+        app()->instance('pricing_user', $this->customer(42, null, 'pts'));
+
+        return [$product, $stock, $batch];
+    }
+
+    public function test_old_product_and_lot_discounts_do_not_change_the_price(): void
+    {
+        [$product, $stock, $batch] = $this->goodsWithOldDiscounts();
+
+        $price = resolvePrice($product, $stock, $batch, 1);
+
+        $this->assertEqualsWithDelta(100, $price['before_productandbatch_discount'], 0.001);
+        $this->assertEqualsWithDelta(100, $price['sale_price'], 0.001);
+        $this->assertEqualsWithDelta(0, $price['product_discount_percent'] + $price['batch_discount_percent'], 0.001);
+        $this->assertFalse($price['has_batch_offer']);
+
+        config(['app.legacy_discounts' => true]);
+        $this->assertEqualsWithDelta(90, resolvePrice($product, $stock, $batch, 1)['sale_price'], 0.001);
+    }
+
+    public function test_discount_master_offer_is_labelled_by_its_own_type(): void
+    {
+        [$product, $stock, $batch] = $this->goodsWithOldDiscounts();
+        $slab = ['roles' => [['role_key' => 'pts', 'slabs' => [['qty' => 1, 'value_type' => 'percent', 'percent' => 3]]]]];
+
+        foreach (['productwise' => [3, 0], 'batchwise' => [0, 3]] as $type => [$productPercent, $batchPercent]) {
+            $this->setStatic('discountRows', collect([
+                $this->discount(['discount_type' => $type, 'product_stock_id' => 50, 'batch_id' => $type === 'batchwise' ? 500 : null], $slab),
+            ]));
+            $price = resolvePrice($product, $stock, $batch, 1);
+
+            $this->assertEqualsWithDelta(97, $price['sale_price'], 0.001, $type);
+            $this->assertEqualsWithDelta($productPercent, $price['product_discount_percent'], 0.001, $type);
+            $this->assertEqualsWithDelta($batchPercent, $price['batch_discount_percent'], 0.001, $type);
+            $this->assertSame($type === 'batchwise', $price['has_batch_offer'], $type);
+        }
+    }
+
+    public function test_typed_order_rate_gets_the_discount_master_offer(): void
+    {
+        [$product, $stock, $batch] = $this->goodsWithOldDiscounts();
+        $this->setStatic('discountRows', collect([
+            $this->discount(['discount_type' => 'productwise', 'product_stock_id' => 50],
+                ['roles' => [['role_key' => 'pts', 'slabs' => [['qty' => 10, 'value_type' => 'percent', 'percent' => 3]]]]]),
+        ]));
+        $method = new \ReflectionMethod(\App\Services\OrderPlacementService::class, 'discountBackendBasePrice');
+        $method->setAccessible(true);
+        $rate = fn (int $qty) => $method->invoke(app(\App\Services\OrderPlacementService::class), $product, $batch, $qty, 200.0,
+            resolvePrice($product, $stock, $batch, $qty), $stock);
+
+        $this->assertEqualsWithDelta(200, $rate(9), 0.001);
+        $this->assertEqualsWithDelta(194, $rate(10), 0.001);
+    }
 }

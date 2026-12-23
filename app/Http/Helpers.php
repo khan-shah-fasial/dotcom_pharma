@@ -1020,10 +1020,18 @@ if (!function_exists('discount_in_percentage')) {
     }
 }
 
+if (!function_exists('legacy_discounts_apply')) {
+    /** Discounts saved on the product or lot are unused; Discount Master sets them (config/app.php). */
+    function legacy_discounts_apply(): bool
+    {
+        return (bool) config('app.legacy_discounts', false);
+    }
+}
+
 if (!function_exists('isBatchDiscountValid')) {
     function isBatchDiscountValid($batch, $qty = 1): bool
     {
-        if (!$batch) {
+        if (!$batch || !legacy_discounts_apply()) {
             return false;
         }
 
@@ -1252,7 +1260,9 @@ if (!function_exists('resolvePrice')) {
         $productDiscountAmount = 0.0;
 
         $productDiscountApplicable = false;
-        if (($product->discount_start_date ?? null) === null) {
+        if (!legacy_discounts_apply()) {
+            $productDiscountApplicable = false;
+        } elseif (($product->discount_start_date ?? null) === null) {
             $productDiscountApplicable = true;
         } elseif (
             strtotime(date('d-m-Y H:i:s')) >= (int) $product->discount_start_date &&
@@ -1313,8 +1323,10 @@ if (!function_exists('resolvePrice')) {
             $master = \App\Services\MasterPricing::bestDiscount($product, $resolvedStock, $batch, $qty, (float) $beforeProductAndBatchDiscount);
             if ($master && $master['price'] < $finalPrice - 0.00001) {
                 $finalPrice = $master['price'];
-                $hasBatchOffer = true;
-                $batchDiscountPercent = $master['percent'];
+                // Only one discount applies, so only that one is reported (and labelled).
+                $hasBatchOffer = $master['type'] === 'batchwise';
+                $batchDiscountPercent = $hasBatchOffer ? $master['percent'] : 0.0;
+                $productDiscountPercent = $hasBatchOffer ? 0.0 : $master['percent'];
                 $discountMasterId = $master['discount_id'];
             }
         }
@@ -1577,10 +1589,9 @@ if (!function_exists('resolveLowestListingPriceForStock')) {
             $stock->load('batches');
         }
 
-        $eligibleBatches = valid_batches_for_stock($stock, true)
-            ->filter(function ($batch) use ($qty) {
-                return isBatchDiscountValid($batch, $qty);
-            });
+        // Every lot in stock, as on the product page: a lot can be the cheapest through its own
+        // price or through a batchwise Discount Master row.
+        $eligibleBatches = valid_batches_for_stock($stock, true);
 
         if ($eligibleBatches->isEmpty()) {
             return resolvePrice($product, $stock, null, $qty);
@@ -1605,17 +1616,14 @@ if (!function_exists('resolveLowestListingPriceForProduct')) {
             return resolvePrice(null, null, null, $qty);
         }
 
-        if (!(bool) ($product->variant_product ?? false)) {
-            return resolvePrice($product, null, null, $qty);
-        }
-
         if (!$product->relationLoaded('stocks')) {
             $product->load(['stocks.batches']);
         }
 
+        $isVariant = (bool) ($product->variant_product ?? false);
         $best = null;
         foreach ($product->stocks as $stock) {
-            if ((int) ($stock->is_hidden ?? 0) === 1) {
+            if ($isVariant && (int) ($stock->is_hidden ?? 0) === 1) {
                 continue;
             }
 
@@ -1787,7 +1795,7 @@ if (!function_exists('cart_product_price')) {
                 $discount_applicable = true;
             }
 
-            if ($discount_applicable) {
+            if ($discount_applicable && legacy_discounts_apply()) {
                 if ($product->discount_type == 'percent') {
                     $price -= ($price * $product->discount) / 100;
                 } elseif ($product->discount_type == 'amount') {
@@ -1953,7 +1961,7 @@ if (!function_exists('cart_product_tax')) {
             $discount_applicable = true;
         }
 
-        if ($discount_applicable) {
+        if ($discount_applicable && legacy_discounts_apply()) {
             if ($product->discount_type == 'percent') {
                 $price -= ($price * $product->discount) / 100;
             } elseif ($product->discount_type == 'amount') {
@@ -2013,7 +2021,7 @@ if (!function_exists('cart_product_discount')) {
             $discount_applicable = true;
         }
 
-        if ($discount_applicable) {
+        if ($discount_applicable && legacy_discounts_apply()) {
             if ($product->discount_type == 'percent') {
                 $discount = ($price * $product->discount) / 100;
             } elseif ($product->discount_type == 'amount') {
@@ -2066,7 +2074,7 @@ if (!function_exists('carts_product_discount')) {
                 $discount_applicable = true;
             }
 
-            if ($discount_applicable) {
+            if ($discount_applicable && legacy_discounts_apply()) {
                 if ($product->discount_type == 'percent') {
                     $discount += ($price * $product->discount) / 100;
                 } elseif ($product->discount_type == 'amount') {
@@ -2401,7 +2409,7 @@ if (!function_exists('home_discounted_price')) {
                 $discount_applicable = true;
             }
 
-            if ($discount_applicable) {
+            if ($discount_applicable && legacy_discounts_apply()) {
                 if ($product->discount_type == 'percent') {
                     $lowest_price -= ($lowest_price * $product->discount) / 100;
                     $highest_price -= ($highest_price * $product->discount) / 100;
@@ -2539,7 +2547,7 @@ if (!function_exists('home_discounted_base_price_by_stock_id')) {
                 $discount_applicable = true;
             }
 
-            if ($discount_applicable) {
+            if ($discount_applicable && legacy_discounts_apply()) {
                 if ($product->discount_type == 'percent') {
                     $price -= ($price * $product->discount) / 100;
                 } elseif ($product->discount_type == 'amount') {
@@ -2595,7 +2603,7 @@ if (!function_exists('home_discounted_base_price')) {
                     $discount_applicable = true;
                 }
 
-                if ($discount_applicable) {
+                if ($discount_applicable && legacy_discounts_apply()) {
                     if ($product->discount_type == 'percent') {
                         $price -= ($price * $product->discount) / 100;
                     } elseif ($product->discount_type == 'amount') {

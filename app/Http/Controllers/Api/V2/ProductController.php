@@ -104,7 +104,7 @@ class ProductController extends Controller
             $discount_applicable = true;
         }
 
-        if ($discount_applicable) {
+        if ($discount_applicable && legacy_discounts_apply()) {
             if ($product->discount_type == 'percent') {
                 $price -= ($price * $product->discount) / 100;
             } elseif ($product->discount_type == 'amount') {

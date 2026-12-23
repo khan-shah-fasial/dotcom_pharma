@@ -595,12 +595,10 @@ class ProductStockService
             $batch->product_exp_date = $isNonBatch ? null : $this->normalizeBatchMonthYearDate($row['product_exp_date'] ?? null, true);
             $batch->manufacturing_date = $isNonBatch ? null : $this->normalizeBatchMonthYearDate($row['manufacturing_date'] ?? null);
             $batch->coa              = $isNonBatch ? null : ($row['coa'] ?? null);
-            $batchDiscountData       = $this->extractBatchDiscountData($row);
-            $batch->discount_active  = $batchDiscountData['discount_active'];
-            $batch->discount_type    = $batchDiscountData['discount_type'];
-            $batch->discount         = $batchDiscountData['discount'];
-            $batch->discount_start_date = $batchDiscountData['discount_start_date'];
-            $batch->discount_end_date = $batchDiscountData['discount_end_date'];
+            // Lot discounts are view only on the form; without the field, keep what is saved.
+            if (array_key_exists('discount_active', $row)) {
+                $batch->fill($this->extractBatchDiscountData($row));
+            }
 
             // Role-based prices per batch: preserve submitted value when available.
             if (!empty($row['role_price'])) {
@@ -699,12 +697,10 @@ class ProductStockService
             $batch->product_exp_date = $isNonBatch ? null : $this->normalizeBatchMonthYearDate($row['product_exp_date'] ?? null, true);
             $batch->manufacturing_date = $isNonBatch ? null : $this->normalizeBatchMonthYearDate($row['manufacturing_date'] ?? null);
             $batch->coa              = $isNonBatch ? null : ($row['coa'] ?? null);
-            $batchDiscountData       = $this->extractBatchDiscountData($row);
-            $batch->discount_active  = $batchDiscountData['discount_active'];
-            $batch->discount_type    = $batchDiscountData['discount_type'];
-            $batch->discount         = $batchDiscountData['discount'];
-            $batch->discount_start_date = $batchDiscountData['discount_start_date'];
-            $batch->discount_end_date = $batchDiscountData['discount_end_date'];
+            // Lot discounts are view only on the form; without the field, keep what is saved.
+            if (array_key_exists('discount_active', $row)) {
+                $batch->fill($this->extractBatchDiscountData($row));
+            }
 
             if (!empty($row['role_price'])) {
                 $batch->role_price = is_string($row['role_price']) ? $row['role_price'] : json_encode($row['role_price']);

@@ -547,29 +547,9 @@
                                         </select>
                                     </div>
                                 </div>
-                                <!-- Discount -->
-                                <div class="form-group row">
-                                    <label class="col-md-3 col-from-label">{{translate('Discount')}}</label>
-                                    <div class="col-xxl-9">
-                                        <input type="number" name="flash_discount" value="{{ $product->discount }}" min="0" step="0.01" class="form-control">
-                                    </div>
-                                </div>
-                                <!-- Discount Type -->
-                                <div class="form-group row">
-                                    <label class="col-md-3 col-from-label">{{translate('Discount Type')}}</label>
-                                    <div class="col-xxl-9">
-                                        <select class="form-control aiz-selectpicker" name="flash_discount_type" id="">
-                                            <option value="">{{ translate('Choose Discount Type') }}</option>
-                                            <!-- <option value="amount" @if($product->discount_type == 'amount') selected @endif>
-                                                {{translate('Flat')}}
-                                            </option> -->
-                                            <option value="percent" @if($product->discount_type == 'percent') selected @endif>
-                                                {{translate('Percent')}}
-                                            </option>
-                                        </select>
-                                    </div>
-                                </div>
                             </div>
+
+                            @include('backend.product.products.partials.discount_view_only', ['product' => $product])
 
                             <!-- Vat & TAX -->
                             <h5 class="mb-3 mt-4 pb-3 fs-17 fw-700" style="border-bottom: 1px dashed #e4e5eb;">{{translate('Vat & TAX')}}</h5>
@@ -801,30 +781,6 @@
                                     </div>
                                 </div>
 
-                                @php
-                                    $start_date = date('d-m-Y H:i:s', $product->discount_start_date);
-                                    $end_date = date('d-m-Y H:i:s', $product->discount_end_date);
-                                @endphp
-                                <!-- Discount Date Range -->
-                                <div class="form-group row d-none">
-                                    <label class="col-sm-3 control-label" for="start_date">{{translate('Discount Date Range')}}</label>
-                                    <div class="col-sm-9">
-                                      <input type="text" class="form-control aiz-date-range" @if($product->discount_start_date && $product->discount_end_date) value="{{ $start_date.' to '.$end_date }}" @endif name="date_range" placeholder="{{translate('Select Date')}}" data-time-picker="true" data-format="DD-MM-Y HH:mm:ss" data-separator=" to " autocomplete="off">
-                                    </div>
-                                </div>
-                                <!-- Discount -->
-                                <div class="form-group row d-none">
-                                    <label class="col-md-3 col-from-label">{{translate('Discount')}} <span class="text-danger">*</span></label>
-                                    <div class="col-md-6">
-                                        <input type="number" lang="en" min="0" step="0.01" placeholder="{{translate('Discount')}}" name="discount" class="form-control @error('discount') is-invalid @enderror" value="{{ $product->discount }}">
-                                    </div>
-                                    <div class="col-md-3">
-                                        <select class="form-control aiz-selectpicker" name="discount_type">
-                                            <option value="amount" <?php if ($product->discount_type == 'amount') echo "selected"; ?> >{{translate('Flat')}}</option>
-                                            <option value="percent" <?php if ($product->discount_type == 'percent') echo "selected"; ?> >{{translate('Percent')}}</option>
-                                        </select>
-                                    </div>
-                                </div>
 
                                 @if(addon_is_activated('club_point'))
                                     <!-- club point -->

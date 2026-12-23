@@ -510,6 +510,10 @@
     $splitDiscount = function ($detail, $rate, $gap) {
         $batch = $detail->batch;
         $product = $detail->product;
+        if (!legacy_discounts_apply()) {
+            // Print what was really taken off, not discounts saved on the product or lot.
+            $product = $batch = null;
+        }
         $bdPercent = 0.0;
         $pdPercent = 0.0;
         $bdUnit = 0.0;
