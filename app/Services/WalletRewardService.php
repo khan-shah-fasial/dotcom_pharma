@@ -98,7 +98,8 @@ class WalletRewardService
             return;
         }
 
-        DB::transaction(function () use ($order, $tier) {
+        $rewarded = null;
+        DB::transaction(function () use ($order, $tier, &$rewarded) {
             $orderForUpdate = Order::where('id', $order->id)->lockForUpdate()->first();
             if (!$orderForUpdate || $orderForUpdate->gift_reward_applied_at) {
                 return;
@@ -151,7 +152,17 @@ class WalletRewardService
             $orderForUpdate->gift_reward_applied_tier = json_encode($tier);
             $orderForUpdate->save();
 
-            $user->notify(new WalletRewardCredited($tier['reward'], $orderForUpdate->id));
+            $rewarded = [$user, $orderForUpdate->id];
         });
+
+        // Telling the customer comes after the money is safely in the wallet. A notification or
+        // mail that cannot be sent must not undo the reward or make the order look failed.
+        if ($rewarded) {
+            try {
+                $rewarded[0]->notify(new WalletRewardCredited($tier['reward'], $rewarded[1]));
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+        }
     }
 }

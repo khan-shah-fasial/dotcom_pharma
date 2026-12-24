@@ -34,7 +34,9 @@ class WalletRewardCredited extends Notification
 
     public function via($notifiable)
     {
-        return [DbNotification::class, 'mail'];
+        // Without its notification type (sqlupdates/notification_type_wallet_reward.sql) the bell
+        // entry cannot be saved, so only the mail goes out.
+        return empty($this->data['notification_type_id']) ? ['mail'] : [DbNotification::class, 'mail'];
     }
 
     public function toArray($notifiable)
