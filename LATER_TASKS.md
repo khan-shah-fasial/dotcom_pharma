@@ -8,7 +8,7 @@ Things found while working on something else, kept here until we reach that mast
 - IDs never change and are never reused. New task = next free number.
 - Status: ⬜ open · 🔧 in progress · ✅ done (add date and branch) · ❌ dropped (add reason)
 
-**Next free ID: L-028**
+**Next free ID: L-029**
 
 ## Tags
 
@@ -99,4 +99,5 @@ Things found while working on something else, kept here until we reach that mast
 
 | ID | Status | Task | Where | Also touches | Added |
 |---|---|---|---|---|---|
+| L-028 | ⬜ | **High.** A paid order big enough for a wallet gift reward fails at the reward step locally: the notification cannot be saved ("notification_type_id cannot be null"). The order is saved, but Add Order says "Unable to create order" and the gift reward is not paid. Seen on order DP-S-26-27-6 (2026-12-24). Check whether live has the notification type row; make the reward not depend on the notification | `app/Notifications/WalletRewardCredited.php`, `WalletRewardService::applyReward` | `[ORDER]` | 2026-12-24 |
 | L-016 | ⬜ | A route points to `MyFatoorahController`, which was reported as not existing when routes were listed. Check the route, then fix or remove it | Error in `storage/logs/laravel-2026-12-23.log` | — | 2026-12-23 |
