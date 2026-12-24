@@ -717,6 +717,10 @@ class HomeController extends Controller
 
     public function flash_deal_details($slug)
     {
+        // Flash Deals are switched off: discounts come from Discount Master only.
+        if (!legacy_discounts_apply()) {
+            return redirect()->route('home');
+        }
         $today = strtotime(date('Y-m-d H:i:s'));
         $flash_deal = FlashDeal::where('slug', $slug)
             ->where('start_date', "<=", $today)
@@ -1212,7 +1216,6 @@ class HomeController extends Controller
             $expiryDate = $selectedBatch->product_exp_date ?? null;
             $manufacturingDate = $selectedBatch->manufacturing_date ?? null;
             $batchQty = $selectedBatch->qty ?? 0;
-            $batchScheme = (int) ($product_stock->scheme ?? 0);
         } else {
             // No batch selected - try to get from first available batch or fallback to product-level
             if ($validBatches->isNotEmpty()) {
@@ -1223,7 +1226,6 @@ class HomeController extends Controller
                 $expiryDate = $firstBatch->product_exp_date ?? null;
                 $manufacturingDate = $firstBatch->manufacturing_date ?? null;
                 $batchQty = $firstBatch->qty ?? 0;
-                $batchScheme = (int) ($product_stock->scheme ?? 0);
             } else {
                 // No batches exist - fallback to product-level (NOT stock-level)
                 $mrpPrice = $product_stock->mrp_price ?? $product->mrp_price;
@@ -1232,7 +1234,6 @@ class HomeController extends Controller
                 $expiryDate = $product_stock->product_exp_date ?? null;
                 $manufacturingDate = null;
                 $batchQty = $product_stock->qty ?? 0;
-                $batchScheme = (int) ($product_stock->scheme ?? 0);
             }
         }
 
@@ -1278,7 +1279,9 @@ class HomeController extends Controller
         // Calculate total quantity from all batches
         $quantity = $batches->isNotEmpty() ? $validBatches->sum('qty') : ($product_stock->qty ?? 0);
         $selectedBatchQty = $selectedBatch ? max(0, (int) ($selectedBatch->qty ?? 0)) : null;
-        $schemeQty = calculate_scheme_qty($requestedQty, $stock_min_qty, $batchScheme);
+        // Free goods come from Discount Master Schemewise offers only.
+        $schemeQtyFor = fn ($batchId) => (int) (\App\Services\MasterPricing::scheme($product, $product_stock, [['batch_id' => $batchId, 'quantity' => $requestedQty]])['free_qty'] ?? 0);
+        $schemeQty = $schemeQtyFor(optional($selectedBatch)->id);
         $stockRequired = $requestedQty + $schemeQty;
         $selectedBatchMaxPaidQty = $selectedBatch ? $selectedBatchQty : null;
         $max_limit = $selectedBatch ? $selectedBatchMaxPaidQty : $quantity;
@@ -1351,8 +1354,8 @@ class HomeController extends Controller
                 'manufacturing_date_raw' => $batch->manufacturing_date,
                 'role_price' => $batchRolePrice,
                 'role_price_formatted' => $batchRolePrice ? json_encode($batchRolePrice) : null,
-                'scheme' => $batchScheme,
-                'scheme_qty' => calculate_scheme_qty($requestedQty, $stock_min_qty, $batchScheme),
+                'scheme' => $batchSelectable ? $schemeQtyFor($batch->id) : 0,
+                'scheme_qty' => $batchSelectable ? $schemeQtyFor($batch->id) : 0,
                 'max_paid_qty' => $batchSelectable ? (int) ($batch->qty ?? 0) : 0,
                 'is_expired' => $batchExpired,
                 'is_selectable' => $batchSelectable,
@@ -1418,7 +1421,7 @@ class HomeController extends Controller
             'batches' => $batchesData,
             'selected_batch_id' => $selectedBatch ? $selectedBatch->id : null,
             'selected_batch_qty' => $selectedBatchQty,
-            'scheme' => $selectedBatch ? $batchScheme : 0,
+            'scheme' => $schemeQty,
             'scheme_qty' => $schemeQty,
             'stock_required' => $stockRequired,
             'max_paid_qty' => $max_limit,
@@ -1665,6 +1668,10 @@ class HomeController extends Controller
 
     public function all_flash_deals()
     {
+        // Flash Deals are switched off: discounts come from Discount Master only.
+        if (!legacy_discounts_apply()) {
+            return redirect()->route('home');
+        }
         $today = strtotime(date('Y-m-d H:i:s'));
 
         $data['all_flash_deals'] = FlashDeal::where('status', 1)
@@ -1698,11 +1705,8 @@ class HomeController extends Controller
 
     public function all_coupons(Request $request)
     {
-        $coupons = Coupon::where('status', 1)->where(function ($query) {
-            $query->where('type', 'welcome_base')->orWhere(function ($query) {
-                $query->where('type', '!=', 'welcome_base')->where('start_date', '<=', strtotime(date('d-m-Y')))->where('end_date', '>=', strtotime(date('d-m-Y')));
-            });
-        })->paginate(15);
+        // Coupons are Discount Master Couponwise offers only: the ones this customer may use today.
+        $coupons = \App\Services\BillOffers::coupons();
 
         return view('frontend.coupons', compact('coupons'));
     }

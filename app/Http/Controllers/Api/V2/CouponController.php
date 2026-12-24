@@ -11,80 +11,46 @@ use Illuminate\Http\Request;
 
 class CouponController extends Controller
 {
+    /** What a Discount Master coupon would take off the signed-in customer's cart. Nothing is saved. */
     public function apply(Request $request)
     {
-        $coupon = Coupon::where('code', $request->code)->first();
+        $offer = \App\Services\BillOffers::coupon($request->code);
+        $lines = $offer && auth()->user() ? Cart::where('user_id', auth()->user()->id)->active()->where('is_scheme', 0)->get() : collect();
+        $discount = $offer ? array_sum(\App\Services\BillOffers::couponAllocations($offer, $lines)) : 0;
 
-        if ($coupon != null && strtotime(date('d-m-Y')) >= $coupon->start_date && strtotime(date('d-m-Y')) <= $coupon->end_date && CouponUsage::where('user_id', auth()->user()->id)->where('coupon_id', $coupon->id)->first() == null) {
-            $couponDetails = json_decode($coupon->details);
-            if ($coupon->type == 'cart_base') {
-                $sum = Cart::where('user_id', auth()->user()->id)->active()->sum('price');
-                if ($sum > $couponDetails->min_buy) {
-                    if ($coupon->discount_type == 'percent') {
-                        $couponDiscount =  ($sum * $coupon->discount) / 100;
-                        if ($couponDiscount > $couponDetails->max_discount) {
-                            $couponDiscount = $couponDetails->max_discount;
-                        }
-                    } elseif ($coupon->discount_type == 'amount') {
-                        $couponDiscount = $coupon->discount;
-                    }
-                    if ($this->isCouponAlreadyApplied(auth()->user()->id, $coupon->id)) {
-                        return response()->json([
-                            'success' => false,
-                            'message' => translate('The coupon is already applied. Please try another coupon')
-                        ]);
-                    } else {
-                        return response()->json([
-                            'success' => true,
-                            'discount' => (float) $couponDiscount
-                        ]);
-                    }
-                }
-            } elseif ($coupon->type == 'product_base') {
-                $couponDiscount = 0;
-                $cartItems = Cart::where('user_id', auth()->user()->id)->active()->get();
-                foreach ($cartItems as $key => $cartItem) {
-                    foreach ($couponDetails as $key => $couponDetail) {
-                        if ($couponDetail->product_id == $cartItem->product_id) {
-                            if ($coupon->discount_type == 'percent') {
-                                $couponDiscount += $cartItem->price * $coupon->discount / 100;
-                            } elseif ($coupon->discount_type == 'amount') {
-                                $couponDiscount += $coupon->discount;
-                            }
-                        }
-                    }
-                }
-                if ($this->isCouponAlreadyApplied(auth()->user()->id, $coupon->id)) {
-                    return response()->json([
-                        'success' => false,
-                        'message' => translate('The coupon is already applied. Please try another coupon')
-                    ]);
-                } else {
-                    return response()->json([
-                        'success' => true,
-                        'discount' => (float) $couponDiscount,
-                        'message' => translate('Coupon code applied successfully')
-                    ]);
-                }
-            }
-        } else {
-            return response()->json([
-                'success' => false,
-                'message' => translate('The coupon is invalid')
-            ]);
-        }
+        return response()->json($discount > 0
+            ? ['success' => true, 'discount' => (float) $discount, 'message' => translate('Coupon code applied successfully')]
+            : ['success' => false, 'message' => translate('The coupon is invalid')]);
     }
 
-    protected function isCouponAlreadyApplied($userId, $couponId)
-    {
-        return CouponUsage::where(['user_id' => $userId, 'coupon_id' => $couponId])->count() > 0;
-    }
-
-
+    /** Coupons are Discount Master Couponwise offers only: the ones this customer may use today. */
     public function couponList()
     {
-        $coupons = Coupon::where('start_date', '<=', strtotime(date('d-m-Y')))->where('end_date', '>=', strtotime(date('d-m-Y')))->paginate(10);
-        return new CouponCollection($coupons);
+        return response()->json([
+            'data' => \App\Services\BillOffers::coupons()->map(function ($row) {
+                $slabs = \App\Services\BillOffers::describe($row);
+                $best = end($slabs) ?: ['from' => 0, 'to' => 0, 'value' => ''];
+
+                return [
+                    'id' => (int) $row->id,
+                    'user_type' => 'admin',
+                    'shop_id' => '',
+                    'shop_name' => translate(get_setting('website_name')),
+                    'shop_slug' => '',
+                    'coupon_type' => 'cart_base',
+                    'code' => trim((string) $row->coupon_code),
+                    'discount' => $best['value'],
+                    'coupon_product_details' => [],
+                    'coupon_discount_details' => ['min_buy' => single_price($slabs[0]['from'] ?? 0), 'max_discount' => null],
+                    'discount_type' => str_ends_with((string) $best['value'], '%') ? 'percent' : 'amount',
+                    'start_date' => optional($row->from_date)->timestamp,
+                    'end_date' => optional($row->to_date)->timestamp,
+                    'slabs' => $slabs,
+                ];
+            })->values(),
+            'success' => true,
+            'status' => 200,
+        ]);
     }
 
     public function getCouponProducts($id)

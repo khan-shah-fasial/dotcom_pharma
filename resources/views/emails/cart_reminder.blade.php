@@ -33,7 +33,7 @@
                   @if($cartItem->variation != null) ({{ $cartItem->variation }}) @endif
                 </td>
                 <td style="border: 1px solid #333; padding: 8px; text-align: center;">{{ $cartItem->quantity }}</td>
-                <td style="border: 1px solid #333; padding: 8px; text-align: center;">{{ single_price($cartItem->price/$cartItem->quantity) }}</td>
+                <td style="border: 1px solid #333; padding: 8px; text-align: center;">{{ $cartItem->is_scheme ? translate('Free') : single_price($cartItem->sale_price ?? $cartItem->price) }}</td>
               </tr>
             @endif
           @endforeach

@@ -376,14 +376,22 @@ class BatchMasterController extends Controller
 
     private function attachListingDiscounts($batches): void
     {
-        if (!$batches || $batches->isEmpty() || !Schema::hasTable('discount_masters')) {
+        if (!$batches || $batches->isEmpty()) {
             return;
+        }
+        // Only what Discount Master gives today is shown; a lot with no running offer shows nothing,
+        // not the percent copied onto it when it was created.
+        foreach ($batches as $row) {
+            $row->setAttribute('show_batch_discount', null);
+            $row->setAttribute('show_product_discount', null);
+            $row->setAttribute('show_scheme_discount', null);
         }
 
         $stockIds = $batches->pluck('product_stock_id')->filter()->unique()->values()->all();
-        if ($stockIds === []) {
+        if ($stockIds === [] || !Schema::hasTable('discount_masters')) {
             return;
         }
+        $today = now()->toDateString();
 
         $batches->loadMissing('product');
         $categoryIds = [];
@@ -402,6 +410,8 @@ class BatchMasterController extends Controller
 
         $discounts = DiscountMaster::query()
             ->where('status', 1)
+            ->where(fn ($query) => $query->whereNull('from_date')->orWhereDate('from_date', '<=', $today))
+            ->where(fn ($query) => $query->whereNull('to_date')->orWhereDate('to_date', '>=', $today))
             ->where(function ($query) use ($stockIds, $categoryIds, $groupIds) {
                 $query->whereIn('product_stock_id', $stockIds)
                     ->orWhere('sheet_payload', 'like', '%"same_discount":true%')
@@ -441,9 +451,9 @@ class BatchMasterController extends Controller
                     $found[$type] = $percent;
                 }
             }
-            $row->setAttribute('show_batch_discount', $found['batchwise'] ?? $row->batch_discount_percent);
-            $row->setAttribute('show_product_discount', $found['productwise'] ?? $row->product_discount_percent);
-            $row->setAttribute('show_scheme_discount', $found['schemewise'] ?? $row->scheme_discount_percent);
+            $row->setAttribute('show_batch_discount', $found['batchwise']);
+            $row->setAttribute('show_product_discount', $found['productwise']);
+            $row->setAttribute('show_scheme_discount', $found['schemewise']);
         }
     }
 

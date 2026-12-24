@@ -130,6 +130,12 @@ class CheckoutController extends Controller
             $carts = ($temp_user_id != null) ? Cart::where('temp_user_id', $temp_user_id)->active()->get() : [];
         }
 
+        // Today's Discount Master prices, coupon share and free goods, not the ones saved when added.
+        if ($carts && count($carts) > 0) {
+            \App\Services\CartPricing::refresh($carts);
+            $carts = Cart::where(auth()->check() ? ['user_id' => auth()->id()] : ['temp_user_id' => $request->session()->get('temp_user_id')])->active()->get();
+        }
+
         $shipping_info['country_id'] = $country_id;
         $shipping_info['city_id'] = $city_id;
         $total = 0;
@@ -256,6 +262,12 @@ class CheckoutController extends Controller
             return redirect()->route('checkout');
         }
         $carts = Cart::where('user_id', $user->id)->active()->get();
+
+        // An offer started or ended since the page was shown: show the new total before taking the order.
+        if (\App\Services\CartPricing::refresh($carts, false, false)) {
+            flash(translate('Prices or offers in your cart have changed. Please check the new total and place the order again.'))->warning();
+            return redirect()->route('checkout');
+        }
 
         // The page hides options that are off; the server has to refuse them too.
         if ($refusal = $this->refusePaymentOption((string) $request->payment_option, $carts)) {
@@ -662,91 +674,20 @@ class CheckoutController extends Controller
     {
         $user       = auth()->user();
         $temp_user  = Session::has('temp_user_id') ? Session::get('temp_user_id') : null;
-        $coupon     = Coupon::where('code', $request->code)->first();
         $proceed    = $request->proceed;
         $response_message = array();
+        $coupon = null;
 
-        // if the Coupon type is Welcome base, check the user has this coupon or not
-        $canUseCoupon = true;
-        if($coupon && $coupon->type == 'welcome_base'){
-            if($user != null) {
-                // $userCoupon = user assigned coupon
-                $userCoupon = $user->userCoupon;
-                if(!$userCoupon){
-                    $canUseCoupon = false;
-                }
-            }
-            else {
-                $canUseCoupon = false;
-            }
-        }
-
-        if ($coupon == null && $user != null && \App\Services\BillOffers::coupon($request->code)) {
-            // A Couponwise offer from Discount Master.
-            $applied = \App\Services\BillOffers::applyCouponToCart($request->code, Cart::where('user_id', $user->id)->active()->get());
+        // Coupons are Discount Master Couponwise offers only; codes from the old Coupons page do nothing.
+        $couponCarts = $user != null
+            ? Cart::where('user_id', $user->id)->active()->get()
+            : ($temp_user != null ? Cart::where('temp_user_id', $temp_user)->active()->get() : collect());
+        if (\App\Services\BillOffers::coupon($request->code)) {
+            $applied = \App\Services\BillOffers::applyCouponToCart($request->code, $couponCarts->where('is_scheme', 0)->values());
             $response_message['response'] = $applied > 0 ? 'success' : 'warning';
             $response_message['message'] = $applied > 0
                 ? translate('Coupon has been applied')
                 : translate('The bill total is outside the range for this coupon.');
-        } elseif ($coupon != null && $canUseCoupon) {
-
-            //  Coupon expiry Check
-            if($coupon->type != 'welcome_base') {
-                $validationDateCheckCondition  = strtotime(date('d-m-Y')) >= $coupon->start_date && strtotime(date('d-m-Y')) <= $coupon->end_date;
-            }
-            else {
-                $validationDateCheckCondition = false;
-                if($userCoupon){
-                    $validationDateCheckCondition  = $userCoupon->expiry_date >= strtotime(date('d-m-Y H:i:s')) ;
-                }
-            }
-            if ($validationDateCheckCondition) {
-                if (($user == null && Session::has('temp_user_id')) || CouponUsage::where('user_id', $user->id)->where('coupon_id', $coupon->id)->first() == null) {
-                    $coupon_details = json_decode($coupon->details);
-
-                    $user_carts = $user != null ?
-                            Cart::where('user_id', $user->id)->where('owner_id', $coupon->user_id)->active()->get() :
-                            Cart::where('owner_id', $coupon->user_id)->where('temp_user_id', $temp_user)->active()->get();
-
-                    $couponResult = coupon_cart_discount_allocations($coupon, $user_carts, $coupon_details, $userCoupon ?? null);
-                    $coupon_discount = $couponResult['discount'];
-                    $couponAllocations = $couponResult['allocations'];
-
-                    if ($coupon_discount > 0) {
-                        $user_carts->toQuery()->update([
-                            'discount' => 0,
-                            'coupon_code' => null,
-                            'coupon_applied' => 0,
-                        ]);
-
-                        foreach ($user_carts as $cartItem) {
-                            $lineDiscount = $couponAllocations[(int) $cartItem->id] ?? 0;
-                            if ($lineDiscount <= 0) {
-                                continue;
-                            }
-
-                            $cartItem->discount = $lineDiscount;
-                            $cartItem->coupon_code = $request->code;
-                            $cartItem->coupon_applied = 1;
-                            $cartItem->save();
-                        }
-
-                        $response_message['response'] = 'success';
-                        $response_message['message'] = translate('Coupon has been applied');
-                    } else {
-                        $response_message['response'] = 'warning';
-                        $response_message['message'] = ($couponResult['excluded_discounted_items_count'] ?? 0) > 0
-                            ? translate('Coupon discount is not applied to products that already have product or batch discounts.')
-                            : translate('This coupon is not applicable to your cart products!');
-                    }
-                } else {
-                    $response_message['response'] = 'warning';
-                    $response_message['message'] = translate('You already used this coupon!');
-                }
-            } else {
-                $response_message['response'] = 'warning';
-                $response_message['message'] = translate('Coupon expired!');
-            }
         } else {
             $response_message['response'] = 'danger';
             $response_message['message'] = translate('Invalid coupon!');
@@ -777,7 +718,7 @@ class CheckoutController extends Controller
             ]
         );
 
-        $coupon = Coupon::where('code', $request->code)->first();
+        $coupon = null;
         $carts = $carts->active()->get();
 
         // $shipping_info = Address::where('id', $carts[0]['address_id'])->first();

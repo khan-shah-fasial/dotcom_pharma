@@ -53,6 +53,7 @@ class MasterPricing
 
     private static array $typeByUser = [];
     private static ?Collection $discountRows = null;
+    private static ?string $discountRowsDay = null;
 
     public static function settingKey(string $customerType): string
     {
@@ -123,6 +124,7 @@ class MasterPricing
     {
         Cache::forever(self::VERSION_KEY, self::version() + 1);
         self::$discountRows = null;
+        self::$discountRowsDay = null;
         self::$typeByUser = [];
     }
 
@@ -133,7 +135,8 @@ class MasterPricing
     public static function cacheScope(): string
     {
         $user = self::pricingUser();
-        $scope = (getCurrentUserRole() ?? 'guest') . '_pv' . self::version() . (legacy_discounts_apply() ? '' : '_dm');
+        // The day is in the key because offers start and end by date without anything being saved.
+        $scope = (getCurrentUserRole() ?? 'guest') . '_pv' . self::version() . '_' . now()->format('ymd') . (legacy_discounts_apply() ? '' : '_dm');
         if ($user && self::customerHasOwnDiscounts((int) $user->id)) {
             $scope .= '_u' . (int) $user->id;
         }
@@ -143,28 +146,30 @@ class MasterPricing
 
     // ----- Discount Master ----------------------------------------------------------
 
-    private static function activeRows()
+    /**
+     * Offers switched on and inside their dates today, newest first. Price offers unless other types
+     * are asked for. $fresh reads the table again; bill offers use it so a coupon stopped a moment
+     * ago is never honoured.
+     */
+    public static function activeRows(array $types = ['productwise', 'batchwise'], bool $fresh = false): Collection
     {
-        if (self::$discountRows !== null) {
-            return self::$discountRows;
-        }
-        if (!Schema::hasTable('discount_masters')) {
-            return self::$discountRows = collect();
+        // Read again on a new day (a long-running worker must not keep yesterday's offers).
+        $stale = self::$discountRowsDay !== null && self::$discountRowsDay !== now()->toDateString();
+        if ($fresh || self::$discountRows === null || $stale) {
+            self::$discountRowsDay = $today = now()->toDateString();
+            self::$discountRows = !Schema::hasTable('discount_masters') ? collect() : DiscountMaster::query()
+                ->where('status', 1)
+                ->where(function ($q) use ($today) {
+                    $q->whereNull('from_date')->orWhereDate('from_date', '<=', $today);
+                })
+                ->where(function ($q) use ($today) {
+                    $q->whereNull('to_date')->orWhereDate('to_date', '>=', $today);
+                })
+                ->orderByDesc('id')
+                ->get();
         }
 
-        $today = now()->toDateString();
-
-        return self::$discountRows = DiscountMaster::query()
-            ->where('status', 1)
-            ->whereIn('discount_type', ['productwise', 'batchwise'])
-            ->where(function ($q) use ($today) {
-                $q->whereNull('from_date')->orWhereDate('from_date', '<=', $today);
-            })
-            ->where(function ($q) use ($today) {
-                $q->whereNull('to_date')->orWhereDate('to_date', '>=', $today);
-            })
-            ->orderByDesc('id')
-            ->get();
+        return self::$discountRows->whereIn('discount_type', $types)->values();
     }
 
     private static function customerHasOwnDiscounts(int $userId): bool
@@ -328,43 +333,156 @@ class MasterPricing
         return array_values($withSchemes ? $pills + self::schemePills($stocks, $product) : $pills);
     }
 
+    /** The Schemewise offers on one size as text, e.g. "Scheme 6+1 free"; empty when there is none. */
+    public static function schemeText($product, $stock): string
+    {
+        return implode(', ', array_column(self::schemePills(collect([$stock]), $product), 'text'));
+    }
+
     private static function schemePills($stocks, $product): array
     {
-        if (!Schema::hasTable('discount_masters')) {
-            return [];
-        }
-        $today = now()->toDateString();
-        $rows = DiscountMaster::query()->where('status', 1)->where('discount_type', 'schemewise')
-            ->where(fn ($q) => $q->whereNull('from_date')->orWhereDate('from_date', '<=', $today))
-            ->where(fn ($q) => $q->whereNull('to_date')->orWhereDate('to_date', '>=', $today))
-            ->get();
         $user = self::pricingUser();
         $role = getCurrentUserRole() ?: 'customer';
         $pills = [];
 
-        foreach ($rows as $row) {
+        foreach (self::activeRows(['schemewise']) as $row) {
             foreach ($stocks as $stock) {
                 if (!self::covers($row, $product, $stock, null, $user ? (int) $user->id : 0, $role)) {
                     continue;
                 }
                 $variant = trim((string) $stock->variant);
-                foreach ((array) ($row->sheetPayload()['roles'] ?? []) as $list) {
-                    if (!in_array((string) ($list['role_key'] ?? ''), ['', $role], true)) {
-                        continue;
-                    }
-                    foreach ((array) ($list['slabs'] ?? []) as $slab) {
-                        $buy = (float) ($slab['qty'] ?? 0);
-                        $free = (float) ($slab['free_qty'] ?? 0);
-                        if ($buy > 0 && $free > 0) {
-                            $text = translate('Scheme') . ' ' . $buy . '+' . $free . ' ' . translate('free');
-                            $pills[$variant . '|' . $text] = ['variant' => $variant, 'type' => 'scheme', 'text' => $text];
-                        }
+                foreach (self::slabsOf($row) as $slab) {
+                    $buy = (float) ($slab['qty'] ?? 0);
+                    $free = floor((float) ($slab['free_qty'] ?? 0));
+                    if (in_array($slab['role'], ['', $role], true) && $buy > 0 && $free > 0) {
+                        $text = translate('Scheme') . ' ' . ($buy + 0) . '+' . ($free + 0) . ' ' . translate('free');
+                        $pills[$variant . '|' . $text] = ['variant' => $variant, 'type' => 'scheme', 'text' => $text];
                     }
                 }
             }
         }
 
         return $pills;
+    }
+
+    /**
+     * Free goods a Schemewise offer gives on one size, for the customer being priced. Given once per
+     * bill: the slab the bought quantity reaches, not once for every multiple of it.
+     *
+     * @param iterable $paidLines the paid lines of this size, each with batch_id and quantity
+     * @return array{free_qty: int, buy_qty: float, discount_id: int, discount_code: string, free_stock: \App\Models\ProductStock, same: bool}|null
+     */
+    public static function scheme($product, $stock, $paidLines): ?array
+    {
+        if (!$product || !$stock || ($product->auction_product ?? false)) {
+            return null;
+        }
+        $user = self::pricingUser();
+        $userId = $user ? (int) $user->id : 0;
+        $role = getCurrentUserRole() ?: 'customer';
+        $lines = collect($paidLines);
+        $best = null;
+
+        foreach (self::activeRows(['schemewise']) as $row) {
+            if (!self::covers($row, $product, $stock, null, $userId, $role)) {
+                continue;
+            }
+            $sheet = $row->sheetPayload();
+            $lotsOnly = $row->batch_id || array_filter((array) ($sheet['batch_ids'] ?? []));
+            $qty = (int) $lines->sum(function ($line) use ($row, $sheet, $stock, $lotsOnly) {
+                $batchId = (int) data_get($line, 'batch_id', 0);
+                if ($lotsOnly && !self::matchesBatch($row, $sheet, $batchId ? $stock->batches->firstWhere('id', $batchId) : null)) {
+                    return 0;
+                }
+
+                return (int) data_get($line, 'quantity', 0);
+            });
+            $slab = self::slabFor($row, $role, $qty);
+            $free = (int) floor((float) ($slab['free_qty'] ?? 0));
+            if ($slab === null || $free <= 0 || (float) ($slab['qty'] ?? 0) <= 0 || ($best && $free <= $best['free_qty'])) {
+                continue;
+            }
+
+            $freeStock = $row->scheme_product_is_same === false && $row->scheme_product_stock_id
+                ? \App\Models\ProductStock::with(['batches', 'product'])->find($row->scheme_product_stock_id)
+                : $stock;
+            if (!$freeStock) {
+                continue;
+            }
+            $best = [
+                'free_qty' => $free,
+                'buy_qty' => (float) $slab['qty'],
+                'discount_id' => (int) $row->id,
+                'discount_code' => (string) $row->discount_code,
+                'free_stock' => $freeStock,
+                'same' => (int) $freeStock->id === (int) $stock->id,
+            ];
+        }
+
+        return $best;
+    }
+
+    /**
+     * Rough best offer percent for each product, for the customer being priced. Only for putting
+     * listings in "biggest discount first" order; the price itself always comes from bestDiscount().
+     *
+     * @return array<int|string, float> product id => percent; key '*' is an offer on every product
+     */
+    public static function percentByProduct(): array
+    {
+        return Cache::remember('dm_percent_by_product_' . self::cacheScope(), now()->addHour(), function () {
+            $user = self::pricingUser();
+            $userId = $user ? (int) $user->id : 0;
+            $role = getCurrentUserRole() ?: 'customer';
+            $percents = [];
+
+            foreach (self::activeRows() as $row) {
+                $sheet = $row->sheetPayload();
+                $scopeRole = trim((string) ($sheet['scope_role'] ?? ''));
+                if (($row->customer_id && (int) $row->customer_id !== $userId) || ($scopeRole !== '' && $scopeRole !== $role)) {
+                    continue;
+                }
+                $percent = 0.0;
+                foreach (self::slabsOf($row) as $slab) {
+                    if (!in_array($slab['role'], ['', $role], true)) {
+                        continue;
+                    }
+                    $rate = (float) ($slab['rate'] ?? $row->rate ?? 0);
+                    $percent = max($percent, ($slab['value_type'] ?? 'flat') === 'percent'
+                        ? (float) ($slab['percent'] ?? 0)
+                        : ($rate > 0 ? (float) ($slab['amount'] ?? 0) / $rate * 100 : 0.0));
+                }
+                if ($percent <= 0) {
+                    continue;
+                }
+
+                $same = !empty($sheet['same_discount']);
+                $scope = array_map('intval', array_filter((array) ($sheet['scope_products'] ?? [])));
+                $ids = [];
+                if ($row->product_id) {
+                    $ids[] = (int) $row->product_id;
+                } elseif ($row->product_stock_id) {
+                    $scope[] = (int) $row->product_stock_id;
+                }
+                if ($scope !== [] && ($same || !$row->product_id)) {
+                    $ids = array_merge($ids, DB::table('product_stocks')->whereIn('id', $scope)->pluck('product_id')->all());
+                }
+                if ($row->category_id) {
+                    $ids = array_merge($ids, DB::table('products')->where('category_id', $row->category_id)->pluck('id')->all());
+                }
+                if ($row->group_id && Schema::hasColumn('products', 'group_id')) {
+                    $ids = array_merge($ids, DB::table('products')->where('group_id', $row->group_id)->pluck('id')->all());
+                }
+                if ($ids === [] && $same && empty($sheet['near_expiry'])) {
+                    $ids = ['*'];
+                }
+                foreach ($ids as $id) {
+                    $percents[$id] = max($percents[$id] ?? 0.0, min(100.0, $percent));
+                }
+            }
+
+            return $percents;
+        });
     }
 
     /** Whether a row's product, category, group or expiry scope includes this lot, for the customer being priced. */

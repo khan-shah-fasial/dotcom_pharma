@@ -206,9 +206,6 @@
 
         <!-- Coupon System -->
         @if (get_setting('coupon_system') == 1)
-            <div class="mt-2 fs-12 text-muted">
-                {{ translate('Some coupons do not apply to products that already have a product or batch discount.') }}
-            </div>
             @if ($coupon_discount > 0 && $coupon_code)
                 <div class="mt-3">
                     <form class="" id="remove-coupon-form" enctype="multipart/form-data">

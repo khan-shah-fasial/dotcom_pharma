@@ -9,6 +9,14 @@ class Order extends Model
 {
     use PreventDemoModeChanges;
 
+    private static ?bool $storesPoints = null;
+
+    /** False until sqlupdates/orders_points_earned.sql (or its migration) has been run. */
+    public static function storesPoints(): bool
+    {
+        return self::$storesPoints ??= \Illuminate\Support\Facades\Schema::hasColumn('orders', 'points_earned');
+    }
+
     protected $casts = [
         'freight_paid' => 'boolean',
         'free_shipping' => 'boolean',

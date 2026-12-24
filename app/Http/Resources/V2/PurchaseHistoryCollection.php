@@ -32,6 +32,8 @@ class PurchaseHistoryCollection extends ResourceCollection
                     'grand_total' => format_price(convert_price($data->grand_total)),
                     'plane_grand_total' => $data->grand_total,
                     'coupon_discount' => format_price(convert_price($data->coupon_discount)),
+                    'amountwise_discount' => format_price(convert_price($data->amountwise_discount ?? 0)),
+                    'points_earned' => (float) ($data->points_earned ?? 0),
                     'shipping_cost' => format_price(convert_price($data->orderDetails->sum('shipping_cost'))),
                     'subtotal' => format_price(convert_price($data->orderDetails->sum('price'))),
                     'tax' => format_price(convert_price($data->orderDetails->sum('tax'))),

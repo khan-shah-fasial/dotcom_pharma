@@ -272,13 +272,14 @@
                                     </a>
                                 </li>
                             @endcan
-                            @can('set_category_wise_discount')
+                            {{-- Discounts come from Discount Master only; the old screen stays hidden unless legacy discounts are switched back on. --}}
+                            @if (legacy_discounts_apply() && auth()->user()->can('set_category_wise_discount'))
                                 <li class="aiz-side-nav-item">
                                     <a href="{{route('categories_wise_product_discount')}}" class="aiz-side-nav-link">
                                         <span class="aiz-side-nav-text">{{translate('Category Based Discount')}}</span>
                                     </a>
                                 </li>
-                            @endcan
+                            @endif
                             @can('view_all_companies')
                                 <li class="aiz-side-nav-item">
                                     <a href="{{ route('companies.index') }}"
@@ -1191,13 +1192,14 @@
                             <span class="aiz-side-nav-arrow"></span>
                         </a>
                         <ul class="aiz-side-nav-list level-2">
-                            @can('view_all_flash_deals')
+                            {{-- Flash deals and old coupons are not Discount Master offers: hidden unless legacy discounts are switched back on. --}}
+                            @if (legacy_discounts_apply() && auth()->user()->can('view_all_flash_deals'))
                                 <li class="aiz-side-nav-item">
                                     <a href="{{ route('flash_deals.index') }}" class="aiz-side-nav-link {{ areActiveRoutes(['flash_deals.index', 'flash_deals.create', 'flash_deals.edit'])}}">
                                         <span class="aiz-side-nav-text">{{ translate('Flash deals') }}</span>
                                     </a>
                                 </li>
-                            @endcan
+                            @endif
                             @can('view_all_discount_masters')
                                 <li class="aiz-side-nav-item">
                                     <a href="{{ route('discount_masters.index') }}" class="aiz-side-nav-link {{ areActiveRoutes(['discount_masters.index', 'discount_masters.create', 'discount_masters.edit'])}}">
@@ -1320,7 +1322,7 @@
                                     </a>
                                 </li>
                             @endcan
-                            @if (get_setting('coupon_system') == 1 && auth()->user()->can('view_all_coupons') )
+                            @if (legacy_discounts_apply() && get_setting('coupon_system') == 1 && auth()->user()->can('view_all_coupons') )
                             <li class="aiz-side-nav-item">
                                 <a href="{{route('coupon.index')}}" class="aiz-side-nav-link {{ areActiveRoutes(['coupon.index','coupon.create','coupon.edit'])}}">
                                     <span class="aiz-side-nav-text">{{ translate('Coupon') }}</span>

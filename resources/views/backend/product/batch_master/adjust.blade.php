@@ -111,9 +111,9 @@
                                         <div>{{ translate($roleLabel) }} {{ $money($row->rolePrice($roleKey)) }} / {{ translate('Value') }} {{ $money($row->roleLineValue($roleKey)) }}</div>
                                     @endforeach
                                 </td>
-                                <td>{{ $money($row->show_batch_discount ?? $row->batch_discount_percent) }}</td>
-                                <td>{{ $money($row->show_product_discount ?? $row->product_discount_percent) }}</td>
-                                <td>{{ $money($row->show_scheme_discount ?? $row->scheme_discount_percent) }}</td>
+                                <td>{{ $money($row->show_batch_discount) }}</td>
+                                <td>{{ $money($row->show_product_discount) }}</td>
+                                <td>{{ $money($row->show_scheme_discount) }}</td>
                                 <td>
                                     @if ($row->coa)
                                         <a href="#" class="bm-coa-zoom" data-src="{{ uploaded_asset($row->coa) }}">{{ translate('Zoom') }}</a>

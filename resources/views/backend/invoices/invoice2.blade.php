@@ -461,11 +461,8 @@
     $schemeQtyTotal = (int) ($order->orderDetails?->sum(function ($row) {
         return (bool) ($row->is_scheme ?? false) ? ($row->quantity ?? 0) : 0;
     }) ?? 0);
-    $pointsEarned = (float) ($order->orderDetails?->sum(function ($row) {
-        return (bool) ($row->is_scheme ?? false)
-            ? 0
-            : ((float) ($row->earn_point ?? 0) * (int) ($row->quantity ?? 0));
-    }) ?? 0);
+    // Points from the Discount Master Pointwise offer, fixed when the order was placed.
+    $pointsEarned = (float) ($order->points_earned ?? 0);
 
     $paidDetails = ($order->orderDetails ?? collect())
         ->filter(fn ($detail) => !(bool) ($detail->is_scheme ?? false))

@@ -102,6 +102,11 @@ class PurchaseHistoryController extends Controller
         foreach ($order->orderDetails as $key => $orderDetail) {
             $product = $orderDetail->product;
 
+            // Free scheme goods are worked out again from what is bought now.
+            if ((bool) ($orderDetail->is_scheme ?? false)) {
+                continue;
+            }
+
             if (
                 !$product || $product->published == 0 ||
                 $product->approved == 0 || ($product->wholesale_product && !addon_is_activated("wholesale"))
@@ -124,9 +129,20 @@ class PurchaseHistoryController extends Controller
             }
 
             $product_stock = $product->stocks->where('variant', $orderDetail->variation)->first();
+            // The cheapest lot in stock, as the website picks: without a lot no Batchwise offer is given.
+            $reorderBatch = null;
+            foreach ($product_stock ? valid_batches_for_stock($product_stock, true) : [] as $candidateBatch) {
+                $candidatePrice = resolvePrice($product, $product_stock, $candidateBatch, max(1, (int) $order_qty))['sale_price'];
+                if ($reorderBatch === null || $candidatePrice < $reorderLowest) {
+                    $reorderLowest = $candidatePrice;
+                    $reorderBatch = $candidateBatch;
+                }
+            }
             $cartIdentity = [
                 'user_id' => $user_id,
                 'product_id' => $product->id,
+                'batch_id' => optional($reorderBatch)->id,
+                'is_scheme' => 0,
             ];
             if ($product_stock && $product_stock->id_variant) {
                 $cartIdentity['id_variant'] = $product_stock->id_variant;
@@ -141,7 +157,7 @@ class PurchaseHistoryController extends Controller
                 $quantity = 1;
 
                 if ($product->digital != 1) {
-                    $quantity = $product_stock->qty;
+                    $quantity = $reorderBatch ? (int) $reorderBatch->qty : $product_stock->qty;
                     if ($quantity > 0) {
                         if ($cart->exists) {
                             $order_qty = $cart->quantity + $order_qty;
@@ -154,13 +170,16 @@ class PurchaseHistoryController extends Controller
                     }
                 }
 
-                $resolvedPrice = resolvePrice($product, $product_stock, null, $quantity);
+                $resolvedPrice = resolvePrice($product, $product_stock, $reorderBatch, $quantity);
                 $price = (float) ($resolvedPrice['price'] ?? 0);
                 $beforeProductAndBatchDiscount = (float) ($resolvedPrice['before_productandbatch_discount'] ?? $price);
                 $salePrice = (float) ($resolvedPrice['sale_price'] ?? $price);
                 $tax = CartUtility::tax_calculation($product, $salePrice);
 
-                CartUtility::save_cart_data($cart, $product, $price, $tax, $quantity, null, $salePrice, null, false, $beforeProductAndBatchDiscount);
+                $mrpPrice = optional($reorderBatch)->mrp_price ?? $product_stock->mrp_price ?? $product->mrp_price;
+                CartUtility::save_cart_data($cart, $product, $price, $tax, $quantity, $mrpPrice, $salePrice, optional($reorderBatch)->id, false, $beforeProductAndBatchDiscount);
+                $cart->save();
+                \App\Services\SchemeOffers::syncCart($cart);
                 array_push($success_msgs, $product->getTranslation('name') . ' ' . translate('added to cart.'));
             } else {
                 array_push($failed_msgs, $product->getTranslation('name') . ' ' . translate(' is stock out.'));

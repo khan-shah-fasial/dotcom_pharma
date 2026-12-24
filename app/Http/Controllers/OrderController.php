@@ -660,7 +660,7 @@ class OrderController extends Controller
                             'qty' => (int) $batch->qty,
                             'mrp_price' => (float) ($batch->mrp_price ?? 0),
                             'role_price' => (float) ($batch->role_price ?? 0),
-                            'scheme' => (int) ($batch->scheme ?? 0),
+                            'scheme' => null,
                             'manufacturing_date' => $batch->manufacturing_date,
                             'product_exp_date' => $batch->product_exp_date,
                             'stock_upload_date' => optional($batch->created_at)->toDateString(),
@@ -677,7 +677,7 @@ class OrderController extends Controller
                         'id_variant' => $stock->id_variant,
                         'qty' => (int) ($stock->qty ?? 0),
                         'min_qty' => (int) ($stock->min_qty ?? 1),
-                        'scheme' => (int) ($stock->scheme ?? 0),
+                        'scheme' => \App\Services\MasterPricing::schemeText($product, $stock) ?: 0,
                         'sku' => $stock->sku,
                         'variant_price' => (float) ($stock->price ?? 0),
                         'mrp_price' => (float) ($stock->mrp_price ?? 0),
@@ -1357,8 +1357,9 @@ class OrderController extends Controller
                     }
                 }
 
-                $minQty = $groupStock->min_qty ?? $groupProduct->min_qty ?? 1;
-                $schemeQty = calculate_scheme_qty($groupItems->sum('quantity'), $minQty, (int) ($groupStock->scheme ?? 0));
+                // Free goods come from Discount Master Schemewise offers only.
+                $groupScheme = \App\Services\MasterPricing::scheme($groupProduct, $groupStock, $groupItems);
+                $schemeQty = ($groupScheme['same'] ?? false) ? (int) $groupScheme['free_qty'] : 0;
                 $schemePreview = allocate_scheme_free_batches($groupStock, $schemeQty, $reservations);
                 if (!$schemePreview['success']) {
                     flash(translate('The requested scheme quantity is not available for ') . $groupProduct->getTranslation('name'))->warning();

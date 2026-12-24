@@ -518,11 +518,7 @@
         </div>
 
         @php
-            // Schemes are not given in the cart or on the bill yet (LATER_TASKS L-004), so only localhost shows them.
-            $offerPills = \App\Services\MasterPricing::offerPills(
-                $detailedProduct,
-                in_array(request()->getHost(), ['localhost', '127.0.0.1'], true)
-            );
+            $offerPills = \App\Services\MasterPricing::offerPills($detailedProduct, true);
         @endphp
         <div id="combined-discount-badge" class="col-12 pl-0 mt-2 pb-0 d-none">
             <span class="combined-discount-pill">

@@ -445,7 +445,7 @@ class ProductController extends Controller
     {
         $pageProducts = $products->getCollection();
         $productIds = $pageProducts->pluck('id')->map(fn ($id) => (int) $id)->all();
-        $discountTypes = ['schemewise', 'pointwise', 'productwise', 'batchwise', 'amount_wise'];
+        $discountTypes = ['schemewise', 'pointwise', 'productwise', 'batchwise', 'amount_wise', 'couponwise'];
         $listingDiscounts = [];
         $listingCoupons = [];
         foreach ($productIds as $productId) {
@@ -503,31 +503,9 @@ class ProductController extends Controller
             }
         }
 
-        if ($productIds !== []) {
-            $todayStamp = strtotime(date('d-m-Y'));
-            $couponRows = Coupon::query()
-                ->where('type', 'product_base')
-                ->where('status', 1)
-                ->where('start_date', '<=', $todayStamp)
-                ->where('end_date', '>=', $todayStamp)
-                ->get(['code', 'details']);
-            $productIdLookup = array_flip($productIds);
-            foreach ($couponRows as $coupon) {
-                $details = json_decode($coupon->details, true);
-                if (!is_array($details)) {
-                    continue;
-                }
-                $code = trim((string) $coupon->code);
-                if ($code === '') {
-                    continue;
-                }
-                foreach ($details as $detail) {
-                    $couponProductId = (int) (is_array($detail) ? ($detail['product_id'] ?? 0) : 0);
-                    if ($couponProductId && isset($productIdLookup[$couponProductId]) && !in_array($code, $listingCoupons[$couponProductId], true)) {
-                        $listingCoupons[$couponProductId][] = $code;
-                    }
-                }
-            }
+        // The Coupon line lists Discount Master Couponwise offers; the old Coupons page is not used.
+        foreach ($productIds as $productId) {
+            $listingCoupons[$productId] = $listingDiscounts[$productId]['couponwise'];
         }
 
         $companyColumnsReady = Schema::hasColumn('products', 'marketed_by_id')

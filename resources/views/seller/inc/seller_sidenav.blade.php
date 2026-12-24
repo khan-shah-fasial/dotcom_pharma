@@ -42,12 +42,14 @@
                             </a>
                         </li>
 
+                        @if (legacy_discounts_apply())
                         <li class="aiz-side-nav-item">
                             <a href="{{ route('seller.categories_wise_product_discount') }}"
                                 class="aiz-side-nav-link">
                                 <span class="aiz-side-nav-text">{{ translate('Category-Wise Discount') }}</span>
                             </a>
                         </li>
+                        @endif
 
                         <li class="aiz-side-nav-item">
                             <a href="{{ route('seller.product_bulk_upload.index') }}"
@@ -98,7 +100,7 @@
                         </ul>
                     </li>
                 @endif
-                @if (get_setting('coupon_system') == 1)
+                @if (legacy_discounts_apply() && get_setting('coupon_system') == 1)
                     <li class="aiz-side-nav-item">
                         <a href="{{ route('seller.coupon.index') }}"
                             class="aiz-side-nav-link {{ areActiveRoutes(['seller.coupon.index', 'seller.coupon.create', 'seller.coupon.edit']) }}">

@@ -1010,13 +1010,10 @@ if (!function_exists('single_price')) {
 }
 
 if (!function_exists('discount_in_percentage')) {
+    /** The Discount Master percent on the price a card shows; 0 when no offer applies. */
     function discount_in_percentage($product)
     {
-        $base = home_base_price($product, false);
-        $reduced = home_discounted_base_price($product, false);
-        $discount = $base - $reduced;
-        $dp = ($discount * 100) / ($base > 0 ? $base : 1);
-        return round($dp);
+        return round((float) (product_listing_discount_breakdown($product)['total_percent'] ?? 0));
     }
 }
 
@@ -1248,7 +1245,7 @@ if (!function_exists('resolvePrice')) {
             } elseif ((bool) ($product->variant_product ?? false)) {
                 $existingPrice = 0.0;
             } else {
-                $existingPrice = (float) home_discounted_base_price($product, false);
+                $existingPrice = (float) getPriceByRole($product->role_price ?? null, $product->unit_price ?? 0);
             }
         }
 
@@ -1588,6 +1585,9 @@ if (!function_exists('resolveLowestListingPriceForStock')) {
         if (!$stock->relationLoaded('batches')) {
             $stock->load('batches');
         }
+
+        // Priced at the smallest quantity that can be ordered, so a quantity offer that starts there shows.
+        $qty = max((int) $qty, (int) ($stock->min_qty ?? $product->min_qty ?? 1), 1);
 
         // Every lot in stock, as on the product page: a lot can be the cheapest through its own
         // price or through a batchwise Discount Master row.
@@ -2368,73 +2368,74 @@ if (!function_exists('home_price')) {
     }
 }
 
+if (!function_exists('listing_price_with_tax')) {
+    /** A listing unit price with tax, rounded like the product page, cart and order: 3-decimal rate, 6-decimal tax. */
+    function listing_price_with_tax($product, float $price): float
+    {
+        $unit = round($price, 3);
+        $tax = 0.0;
+        foreach ($product->relationLoaded('taxes') ? $product->taxes : $product->taxes()->get() as $product_tax) {
+            if ($product_tax->tax_type == 'percent') {
+                $tax += ($unit * $product_tax->tax) / 100;
+            } elseif ($product_tax->tax_type == 'amount') {
+                $tax += $product_tax->tax;
+            }
+        }
+
+        return round($unit + round($tax, 6), 3);
+    }
+}
+
+if (!function_exists('listing_price_pair')) {
+    /**
+     * What a card shows for a product: the rate before any offer and the rate charged, both with tax,
+     * from the same size and lot. They differ only when a Discount Master offer applies.
+     *
+     * @return array{before: float, sale: float}
+     */
+    function listing_price_pair($product, $stock = null): array
+    {
+        $cacheKey = 'listing_price_pair_' . $product->id . '_' . ($stock ? $stock->id : 'all') . '_' . \App\Services\MasterPricing::cacheScope();
+
+        return Cache::remember($cacheKey, now()->addHour(), function () use ($product, $stock) {
+            $resolved = $stock
+                ? resolveLowestListingPriceForStock($product, $stock, 1)
+                : resolveLowestListingPriceForProduct($product, 1);
+            $sale = (float) ($resolved['sale_price'] ?? 0);
+            $before = max($sale, (float) ($resolved['before_productandbatch_discount'] ?? $sale));
+
+            return [
+                'before' => listing_price_with_tax($product, $before),
+                'sale' => listing_price_with_tax($product, $sale),
+            ];
+        });
+    }
+}
+
 //Shows Price on page based on low to high with discount
 if (!function_exists('home_discounted_price')) {
     function home_discounted_price($product, $formatted = true)
     {
-        $cacheKey = 'home_discounted_price_' . $product->id . '_' . \App\Services\MasterPricing::cacheScope() . '_' . ($formatted ? 'fmt' : 'raw') . '_' . active_currency_cache_suffix();
-        
+        $cacheKey = 'home_discounted_price_v2_' . $product->id . '_' . \App\Services\MasterPricing::cacheScope() . '_' . ($formatted ? 'fmt' : 'raw') . '_' . active_currency_cache_suffix();
+
         return Cache::remember($cacheKey, now()->addHour(), function () use ($product, $formatted) {
-            // Start with product-level price
-            $lowest_price = getPriceByRole($product->role_price ?? null, $product->unit_price ?? 0);
-            $highest_price = $lowest_price;
-
-            if ($product->variant_product) {
-                // Load stocks with batches for efficient querying
-                if (!$product->relationLoaded('stocks')) {
-                    $product->load(['stocks.batches']);
-                }
-                
-                foreach ($product->stocks as $stock) {
-                    // Use batch-aware pricing helper (no cache here, already cached at function level)
-                    $stockPrice = getStockPriceByRole($stock, $product, false);
-                    
-                    if ($lowest_price > $stockPrice) {
-                        $lowest_price = $stockPrice;
-                    }
-                    if ($highest_price < $stockPrice) {
-                        $highest_price = $stockPrice;
-                    }
-                }
+            if (!$product->relationLoaded('stocks')) {
+                $product->load(['stocks.batches']);
             }
 
-            // Apply discount
-            $discount_applicable = false;
-            if ($product->discount_start_date == null) {
-                $discount_applicable = true;
-            } elseif (
-                strtotime(date('d-m-Y H:i:s')) >= $product->discount_start_date &&
-                strtotime(date('d-m-Y H:i:s')) <= $product->discount_end_date
-            ) {
-                $discount_applicable = true;
-            }
-
-            if ($discount_applicable && legacy_discounts_apply()) {
-                if ($product->discount_type == 'percent') {
-                    $lowest_price -= ($lowest_price * $product->discount) / 100;
-                    $highest_price -= ($highest_price * $product->discount) / 100;
-                } elseif ($product->discount_type == 'amount') {
-                    $lowest_price -= $product->discount;
-                    $highest_price -= $product->discount;
+            // Lowest and highest charged rate across the sizes on sale, each with its Discount Master offer.
+            $prices = [];
+            foreach ($product->stocks as $stock) {
+                if ($product->variant_product && (int) ($stock->is_hidden ?? 0) === 1) {
+                    continue;
                 }
+                $prices[] = listing_price_pair($product, $stock)['sale'];
             }
-
-            // Apply taxes
-            if ($product->relationLoaded('taxes')) {
-                $taxes = $product->taxes;
-            } else {
-                $taxes = $product->taxes()->get();
+            if ($prices === []) {
+                $prices[] = listing_price_pair($product)['sale'];
             }
-            
-            foreach ($taxes as $product_tax) {
-                if ($product_tax->tax_type == 'percent') {
-                    $lowest_price += ($lowest_price * $product_tax->tax) / 100;
-                    $highest_price += ($highest_price * $product_tax->tax) / 100;
-                } elseif ($product_tax->tax_type == 'amount') {
-                    $lowest_price += $product_tax->tax;
-                    $highest_price += $product_tax->tax;
-                }
-            }
+            $lowest_price = min($prices);
+            $highest_price = max($prices);
 
             if ($formatted) {
                 if ($lowest_price == $highest_price) {
@@ -2453,73 +2454,20 @@ if (!function_exists('home_discounted_price')) {
 if (!function_exists('home_base_price_by_stock_id')) {
     function home_base_price_by_stock_id($id)
     {
-        $cacheKey = 'home_base_price_stock_' . $id . '_' . \App\Services\MasterPricing::cacheScope() . '_' . active_currency_cache_suffix();
-        
-        return Cache::remember($cacheKey, now()->addHour(), function () use ($id) {
-            $product_stock = ProductStock::with(['batches', 'product.taxes'])->findOrFail($id);
-            
-            // Use batch-aware pricing helper (no cache here, already cached at function level)
-            $price = getStockPriceByRole($product_stock, $product_stock->product, false);
-            $tax = 0;
+        $product_stock = ProductStock::with(['batches', 'product.taxes'])->findOrFail($id);
 
-            $taxes = $product_stock->product->taxes;
-            foreach ($taxes as $product_tax) {
-                if ($product_tax->tax_type == 'percent') {
-                    $tax += ($price * $product_tax->tax) / 100;
-                } elseif ($product_tax->tax_type == 'amount') {
-                    $tax += $product_tax->tax;
-                }
-            }
-            $price += $tax;
-            return format_price(convert_price($price));
-        });
+        return format_price(convert_price(listing_price_pair($product_stock->product, $product_stock)['before']));
     }
 }
 
 
 if (!function_exists('home_base_price')) {
+    /** The card's rate before any Discount Master offer, with tax. Equal to home_discounted_base_price when there is no offer. */
     function home_base_price($product, $formatted = true)
     {
-        $cacheKey = 'home_base_price_' . $product->id . '_' . \App\Services\MasterPricing::cacheScope() . '_' . ($formatted ? 'fmt' : 'raw') . '_' . active_currency_cache_suffix();
-        
-        return Cache::remember($cacheKey, now()->addHour(), function () use ($product, $formatted) {
-            // For non-variant products, use product-level pricing
-            // For variant products, find lowest price across all stocks/batches
-            if ($product->variant_product) {
-                if (!$product->relationLoaded('stocks')) {
-                    $product->load(['stocks.batches']);
-                }
-                
-                $lowestPrice = null;
-                foreach ($product->stocks as $stock) {
-                    $stockPrice = getStockPriceByRole($stock, $product, false);
-                    if ($lowestPrice === null || $stockPrice < $lowestPrice) {
-                        $lowestPrice = $stockPrice;
-                    }
-                }
-                $price = $lowestPrice ?? getPriceByRole($product->role_price ?? null, $product->unit_price ?? 0);
-            } else {
-                $price = getPriceByRole($product->role_price ?? null, $product->mrp_price ?? $product->unit_price ?? 0);
-            }
-            
-            $tax = 0;
+        $price = listing_price_pair($product)['before'];
 
-            if ($product->relationLoaded('taxes')) {
-                $taxes = $product->taxes;
-            } else {
-                $taxes = $product->taxes()->get();
-            }
-            
-            foreach ($taxes as $product_tax) {
-                if ($product_tax->tax_type == 'percent') {
-                    $tax += ($price * $product_tax->tax) / 100;
-                } elseif ($product_tax->tax_type == 'amount') {
-                    $tax += $product_tax->tax;
-                }
-            }
-            $price += $tax;
-            return $formatted ? format_price(convert_price($price)) : convert_price($price);
-        });
+        return $formatted ? format_price(convert_price($price)) : convert_price($price);
     }
 }
 
@@ -2527,111 +2475,21 @@ if (!function_exists('home_base_price')) {
 if (!function_exists('home_discounted_base_price_by_stock_id')) {
     function home_discounted_base_price_by_stock_id($id)
     {
-        $cacheKey = 'home_discounted_base_price_stock_v2_' . $id . '_' . \App\Services\MasterPricing::cacheScope() . '_' . active_currency_cache_suffix();
-        
-        return Cache::remember($cacheKey, now()->addHour(), function () use ($id) {
-            $product_stock = ProductStock::with(['batches', 'product.taxes'])->findOrFail($id);
-            $product = $product_stock->product;
-            
-            // Use batch-aware pricing helper
-            $price = getStockPriceByRole($product_stock, $product);
-            $tax = 0;
+        $product_stock = ProductStock::with(['batches', 'product.taxes'])->findOrFail($id);
 
-            $discount_applicable = false;
-            if ($product->discount_start_date == null) {
-                $discount_applicable = true;
-            } elseif (
-                strtotime(date('d-m-Y H:i:s')) >= $product->discount_start_date &&
-                strtotime(date('d-m-Y H:i:s')) <= $product->discount_end_date
-            ) {
-                $discount_applicable = true;
-            }
-
-            if ($discount_applicable && legacy_discounts_apply()) {
-                if ($product->discount_type == 'percent') {
-                    $price -= ($price * $product->discount) / 100;
-                } elseif ($product->discount_type == 'amount') {
-                    $price -= $product->discount;
-                }
-            }
-
-            $displayUnitPrice = round((float) $price, 2);
-            $displayTax = 0.0;
-
-            $taxes = $product->taxes;
-            foreach ($taxes as $product_tax) {
-                if ($product_tax->tax_type == 'percent') {
-                    $displayTax += ($displayUnitPrice * $product_tax->tax) / 100;
-                } elseif ($product_tax->tax_type == 'amount') {
-                    $displayTax += $product_tax->tax;
-                }
-            }
-            $price = round($displayUnitPrice + $displayTax, 2);
-
-            return format_price(convert_price($price));
-        });
+        return format_price(convert_price(listing_price_pair($product_stock->product, $product_stock)['sale']));
     }
 }
 
 
 //Shows Base Price with discount
 if (!function_exists('home_discounted_base_price')) {
+    /** The card's charged rate, with tax: the cheapest size and lot after its Discount Master offer. */
     function home_discounted_base_price($product, $formatted = true)
     {
-        $cacheKey = 'home_discounted_base_price_v2_' . $product->id . '_' . \App\Services\MasterPricing::cacheScope() . '_' . ($formatted ? 'fmt' : 'raw') . '_' . active_currency_cache_suffix();
-        
-        return Cache::remember($cacheKey, now()->addHour(), function () use ($product, $formatted) {
-            // For non-variant products, use product-level pricing
-            // For variant products, find lowest price across all stocks/batches
-            if ($product->variant_product) {
-                $resolved = resolveLowestListingPriceForProduct($product, 1);
-                $price = (float) ($resolved['sale_price'] ?? getPriceByRole($product->role_price ?? null, $product->unit_price ?? 0));
-            } else {
-                $price = getPriceByRole($product->role_price ?? null, $product->unit_price ?? 0);
-            }
+        $price = listing_price_pair($product)['sale'];
 
-            $tax = 0;
-
-            if (!$product->variant_product) {
-                $discount_applicable = false;
-                if ($product->discount_start_date == null) {
-                    $discount_applicable = true;
-                } elseif (
-                    strtotime(date('d-m-Y H:i:s')) >= $product->discount_start_date &&
-                    strtotime(date('d-m-Y H:i:s')) <= $product->discount_end_date
-                ) {
-                    $discount_applicable = true;
-                }
-
-                if ($discount_applicable && legacy_discounts_apply()) {
-                    if ($product->discount_type == 'percent') {
-                        $price -= ($price * $product->discount) / 100;
-                    } elseif ($product->discount_type == 'amount') {
-                        $price -= $product->discount;
-                    }
-                }
-            }
-
-            if ($product->relationLoaded('taxes')) {
-                $taxes = $product->taxes;
-            } else {
-                $taxes = $product->taxes()->get();
-            }
-            
-            $displayUnitPrice = round((float) $price, 2);
-            $displayTax = 0.0;
-
-            foreach ($taxes as $product_tax) {
-                if ($product_tax->tax_type == 'percent') {
-                    $displayTax += ($displayUnitPrice * $product_tax->tax) / 100;
-                } elseif ($product_tax->tax_type == 'amount') {
-                    $displayTax += $product_tax->tax;
-                }
-            }
-            $price = round($displayUnitPrice + $displayTax, 2);
-
-            return $formatted ? format_price(convert_price($price)) : convert_price($price);
-        });
+        return $formatted ? format_price(convert_price($price)) : convert_price($price);
     }
 }
 
@@ -4189,15 +4047,17 @@ if (!function_exists('get_slider_images')) {
 }
 
 if (!function_exists('get_featured_flash_deal')) {
+    /** Flash Deals are switched off: their discounts are not Discount Master offers, so nothing is featured. */
     function get_featured_flash_deal()
     {
-        return Cache::remember('featured_flash_deal_active', now()->addHours(6), function () {
-            $flash_deal_query = FlashDeal::query();
-            return $flash_deal_query->isActiveAndFeatured()
-                ->where('start_date', '<=', strtotime(date('Y-m-d H:i:s')))
-                ->where('end_date', '>=', strtotime(date('Y-m-d H:i:s')))
-                ->first();
-        });
+        if (!legacy_discounts_apply()) {
+            return null;
+        }
+
+        return FlashDeal::query()->isActiveAndFeatured()
+            ->where('start_date', '<=', strtotime(date('Y-m-d H:i:s')))
+            ->where('end_date', '>=', strtotime(date('Y-m-d H:i:s')))
+            ->first();
     }
 }
 
@@ -4966,17 +4826,10 @@ if (!function_exists('get_shop_by_user_id')) {
 
 // get Coupons
 if (!function_exists('get_coupons')) {
+    /** Seller coupons from the old Coupons page are no longer used; coupons are Discount Master offers. */
     function get_coupons($user_id = null, $paginate = null)
     {
-        $coupon_query = Coupon::query();
-        $coupon_query = $coupon_query->where('start_date', '<=', strtotime(date('d-m-Y')))->where('end_date', '>=', strtotime(date('d-m-Y')));
-        if ($user_id) {
-            $coupon_query = $coupon_query->where('user_id', $user_id);
-        }
-        if ($paginate) {
-            return $coupon_query->paginate($paginate);
-        }
-        return $coupon_query->get();
+        return $paginate ? new \Illuminate\Pagination\LengthAwarePaginator([], 0, $paginate) : collect();
     }
 }
 
@@ -5024,42 +4877,17 @@ if (!function_exists('get_Affiliate_onfig_value')) {
 
 // Welcome Coupon add for user
 if (!function_exists('offerUserWelcomeCoupon')) {
+    /** The welcome coupon came from the old Coupons page. Coupons are Discount Master offers now, so nothing is issued. */
     function offerUserWelcomeCoupon()
     {
-        $coupon = Coupon::where('type', 'welcome_base')->where('status', 1)->first();
-        if ($coupon) {
-
-            $couponDetails = json_decode($coupon->details);
-
-            $user_coupon                = new UserCoupon();
-            $user_coupon->user_id       = auth()->user()->id;
-            $user_coupon->coupon_id     = $coupon->id;
-            $user_coupon->coupon_code   = $coupon->code;
-            $user_coupon->min_buy       = $couponDetails->min_buy;
-            $user_coupon->validation_days = $couponDetails->validation_days;
-            $user_coupon->discount      = $coupon->discount;
-            $user_coupon->discount_type = $coupon->discount_type;
-            $user_coupon->expiry_date   = strtotime(date('d-m-Y H:i:s') . ' +' . $couponDetails->validation_days . 'days');
-            $user_coupon->save();
-        }
     }
 }
 
 // get User Welcome Coupon
 if (!function_exists('ifUserHasWelcomeCouponAndNotUsed')) {
+    /** Always false: the welcome coupon is no longer used (see offerUserWelcomeCoupon). */
     function ifUserHasWelcomeCouponAndNotUsed()
     {
-        $user = auth()->user();
-        $userCoupon = $user->userCoupon;
-        if($userCoupon){
-            if($userCoupon->expiry_date >=strtotime(date('d-m-Y H:i:s'))){
-                $couponUse = $userCoupon->coupon->couponUsages->where('user_id',$user->id)->first();
-                if(!$couponUse){
-                    return $userCoupon;
-                }
-            }
-        }
-
         return false;
     }
 }

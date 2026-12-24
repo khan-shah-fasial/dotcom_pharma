@@ -197,10 +197,17 @@ class BillOffersTest extends TestCase
         $customer = User::find(self::CUSTOMER);
         DB::table('carts')->where('user_id', self::CUSTOMER)->delete();
         $stock = \App\Models\ProductStock::find(self::STOCK);
+        // The cart is always charged today's rate, so the line starts on it (a stale rate is re-priced).
+        app()->instance('pricing_user', $customer);
+        $rate = round(resolvePrice($stock->product, $stock, \App\Models\ProductBatch::find(self::BATCH), 6)['sale_price'], 3);
+        app()->forgetInstance('pricing_user');
+        $unitTax = \App\Utility\CartUtility::tax_calculation($stock->product, $rate);
+        $goods = $rate * 6;
+        $expected = round($goods + round($unitTax * 6, 3) - $goods * 0.05 - 20, 3);
         $cart = new Cart();
         $cart->forceFill([
             'owner_id' => $stock->product->user_id, 'user_id' => self::CUSTOMER, 'product_id' => self::PRODUCT, 'variation' => $stock->variant,
-            'batch_id' => self::BATCH, 'price' => 50, 'before_productandbatch_discount' => 50, 'sale_price' => 50, 'tax' => 2.5,
+            'batch_id' => self::BATCH, 'price' => $rate, 'before_productandbatch_discount' => $rate, 'sale_price' => $rate, 'tax' => $unitTax,
             'quantity' => 6, 'status' => 1, 'is_scheme' => 0, 'shipping_cost' => 0, 'discount' => 0,
         ])->save();
 
@@ -208,8 +215,8 @@ class BillOffersTest extends TestCase
             ->assertOk()->assertJsonPath('response_message.response', 'success')->json('html');
         $this->assertEqualsWithDelta(20, (float) $cart->fresh()->discount, 0.001);
         $this->assertStringContainsString('cart-amountwise-discount', $html);
-        // 300 goods + 15 tax - 15 bill offer - 20 coupon
-        $this->assertStringContainsString('280', html_entity_decode(strip_tags(substr($html, strpos($html, 'cart-total')))));
+        // goods + tax - 5% bill offer - 20 coupon
+        $this->assertStringContainsString(number_format($expected, 2), html_entity_decode(strip_tags(substr($html, strpos($html, 'cart-total')))));
 
         $request = fn () => Request::create('/', 'POST', ['payment_option' => 'cash_on_delivery', 'shipping_method' => 'local', 'local_delivery_partner_id' => 1, 'fod_mode' => 'surface', 'transport_surface_mode' => 'road']);
         $carts = fn () => Cart::where('user_id', self::CUSTOMER)->get();
@@ -225,7 +232,7 @@ class BillOffersTest extends TestCase
 
         DiscountMaster::where('discount_type', 'couponwise')->update(['status' => 1]);
         $order = app(OrderPlacementService::class)->placeFromCarts($customer, $carts(), $request())->orders->first();
-        $this->assertEqualsWithDelta(280, (float) $order->grand_total, 0.01);
+        $this->assertEqualsWithDelta($expected, (float) $order->grand_total, 0.01);
         $this->assertSame('QACODE', $order->coupon_code);
     }
 }

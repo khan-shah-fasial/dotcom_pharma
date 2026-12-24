@@ -23,6 +23,9 @@ class OrderController extends Controller
 {
     public function store(Request $request, $set_paid = false)
     {
+        // The order charges today's Discount Master prices, and only a coupon that is still running.
+        \App\Services\CartPricing::refresh(Cart::where('user_id', auth()->user()->id)->active()->get(), false);
+
         if (get_setting('minimum_order_amount_check') == 1) {
             $subtotal = 0;
             foreach (Cart::where('user_id', auth()->user()->id)->active()->get() as $key => $cartItem) {
@@ -172,9 +175,17 @@ class OrderController extends Controller
                     }
                 }
 
-                $minQty = $groupStock->min_qty ?? $groupProduct->min_qty ?? 1;
-                $schemeQty = calculate_scheme_qty($groupItems->sum('quantity'), $minQty, (int) ($groupStock->scheme ?? 0));
-                $schemePreview = allocate_scheme_free_batches($groupStock, $schemeQty, $reservations);
+                // Free goods come from Discount Master Schemewise offers only.
+                $groupScheme = \App\Services\MasterPricing::scheme($groupProduct, $groupStock, $groupItems);
+                $schemeQty = (int) ($groupScheme['free_qty'] ?? 0);
+                $freeStock = $groupScheme['free_stock'] ?? $groupStock;
+                $sameStock = (int) $freeStock->id === (int) $groupStock->id;
+                $schemePreview = allocate_scheme_free_batches($freeStock, $schemeQty, $sameStock ? $reservations : []);
+                foreach ($schemePreview['allocations'] as $allocationIndex => $allocationRow) {
+                    $schemePreview['allocations'][$allocationIndex]['product'] = $sameStock ? $groupProduct : $freeStock->product;
+                    $schemePreview['allocations'][$allocationIndex]['variation'] = $sameStock ? ($groupItems->first()['variation'] ?? null) : $freeStock->variant;
+                    $schemePreview['allocations'][$allocationIndex]['discount_master_id'] = $groupScheme['discount_id'] ?? null;
+                }
                 if (!$schemePreview['success']) {
                     $order->delete();
                     $combined_order->delete();
@@ -283,10 +294,15 @@ class OrderController extends Controller
 
                 $shipping += $order_detail->shipping_cost;
 
-                //End of storing shipping cost
-                if (addon_is_activated('club_point')) {
-                    $order_detail->earn_point = $product->earn_point;
+                // Which Discount Master offer set this rate, so the invoice keeps printing it.
+                $appliedOffer = $product_stock
+                    ? \App\Services\MasterPricing::appliedTo($product, $product_stock, $selectedBatch, (int) $cartItem['quantity'], (float) $unitBasePrice, (float) $unitSalePrice)
+                    : null;
+                if ($appliedOffer && OrderDetail::storesDiscountMaster()) {
+                    $order_detail->discount_master_id = $appliedOffer['discount_id'];
+                    $order_detail->discount_master_type = $appliedOffer['type'];
                 }
+                $order_detail->discount_amount = round((float) $order_detail->discount_amount + (float) ($cartItem['discount'] ?? 0), 3);
 
                 $order_detail->quantity = $cartItem['quantity'];
                 $order_detail->save();
@@ -307,11 +323,17 @@ class OrderController extends Controller
                     $schemeBatchForDeduction->save();
 
                     $schemeBatch = $allocation['batch'] ?? ProductBatch::find($allocation['batch_id']);
+                    // The free goods can be another product than the one bought.
+                    $freeProduct = $allocation['product'] ?? $product;
                     $scheme_order_detail = new OrderDetail;
                     $scheme_order_detail->order_id = $order->id;
-                    $scheme_order_detail->seller_id = $product->user_id;
-                    $scheme_order_detail->product_id = $product->id;
-                    $scheme_order_detail->variation = $product_variation;
+                    $scheme_order_detail->seller_id = $freeProduct->user_id;
+                    $scheme_order_detail->product_id = $freeProduct->id;
+                    $scheme_order_detail->variation = array_key_exists('variation', $allocation) ? $allocation['variation'] : $product_variation;
+                    if (!empty($allocation['discount_master_id']) && OrderDetail::storesDiscountMaster()) {
+                        $scheme_order_detail->discount_master_id = $allocation['discount_master_id'];
+                        $scheme_order_detail->discount_master_type = 'schemewise';
+                    }
                     $scheme_order_detail->batch_id = $allocation['batch_id'];
                     $scheme_order_detail->price = 0;
                     $scheme_order_detail->before_productandbatch_discount = 0;
@@ -364,23 +386,25 @@ class OrderController extends Controller
                 }
             }
 
-            $order->grand_total = $subtotal + $tax + $shipping;
+            $order->grand_total = round($subtotal + $tax + $shipping, 3);
 
             $couponCode = collect($seller_product)
                 ->filter(fn ($item) => (float) ($item['discount'] ?? 0) > 0 && !empty($item['coupon_code']))
                 ->pluck('coupon_code')
                 ->first();
 
+            // Same bill offers as the website: Amountwise by itself, the Discount Master coupon, points.
+            $order->amountwise_discount = round(max(0, min(\App\Services\BillOffers::amountwise($paidSellerItems), $subtotal - $coupon_discount)), 3);
+            $order->grand_total = round($order->grand_total - $order->amountwise_discount, 3);
+            if (Order::storesPoints()) {
+                $order->points_earned = \App\Services\BillOffers::points($paidSellerItems);
+            }
+
             if ($coupon_discount > 0 && $couponCode != null) {
                 $order->coupon_discount = $coupon_discount;
-                $order->grand_total -= $coupon_discount;
-
-                $coupon_usage = new CouponUsage;
-                $coupon_usage->user_id = $user->id;
-                $coupon = Coupon::where('code', $couponCode)->first();
-                if ($coupon) {
-                    $coupon_usage->coupon_id = $coupon->id;
-                    $coupon_usage->save();
+                $order->grand_total = round($order->grand_total - $coupon_discount, 3);
+                if (\Illuminate\Support\Facades\Schema::hasColumn('orders', 'coupon_code')) {
+                    $order->coupon_code = $couponCode;
                 }
             }
 

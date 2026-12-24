@@ -11,6 +11,45 @@ use Illuminate\Support\Facades\DB;
 class WalletRewardService
 {
     /**
+     * Pay a paid order's Discount Master points into the customer's wallet, 1 point = 1 rupee.
+     * The points were fixed when the order was placed (orders.points_earned). Safe to call again:
+     * an order is only ever paid out once.
+     */
+    public function creditPoints(Order $order): void
+    {
+        if ($order->payment_status !== 'paid' || !Order::storesPoints() || (float) $order->points_earned <= 0) {
+            return;
+        }
+
+        DB::transaction(function () use ($order) {
+            $locked = Order::where('id', $order->id)->lockForUpdate()->first();
+            $paidOut = Wallet::where([
+                'reference_type' => 'order',
+                'reference_id' => $order->id,
+                'transaction_type' => 'discount_points',
+            ])->lockForUpdate()->exists();
+            $user = $locked ? User::where('id', $locked->user_id)->lockForUpdate()->first() : null;
+            if (!$locked || $locked->payment_status !== 'paid' || $paidOut || !$user) {
+                return;
+            }
+
+            $points = round((float) $locked->points_earned, 3);
+            $wallet = new Wallet;
+            $wallet->user_id = $user->id;
+            $wallet->amount = $points;
+            $wallet->transaction_type = 'discount_points';
+            $wallet->payment_method = 'Points earned';
+            $wallet->reference_type = 'order';
+            $wallet->reference_id = $locked->id;
+            $wallet->meta = json_encode(['order_id' => (int) $locked->id, 'order_code' => $locked->code, 'points' => $points]);
+            $wallet->save();
+
+            $user->balance = (float) $user->balance + $points;
+            $user->save();
+        });
+    }
+
+    /**
      * Apply wallet gift reward for a paid product order based on configured tiers.
      *
      * The method is idempotent and safe to call multiple times; it will no-op
@@ -18,6 +57,8 @@ class WalletRewardService
      */
     public function applyReward(Order $order): void
     {
+        $this->creditPoints($order);
+
         // Preconditions
         if ($order->payment_status !== 'paid') {
             return;

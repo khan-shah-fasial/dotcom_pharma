@@ -8,7 +8,7 @@ Things found while working on something else, kept here until we reach that mast
 - IDs never change and are never reused. New task = next free number.
 - Status: ⬜ open · 🔧 in progress · ✅ done (add date and branch) · ❌ dropped (add reason)
 
-**Next free ID: L-023**
+**Next free ID: L-028**
 
 ## Tags
 
@@ -37,24 +37,33 @@ Things found while working on something else, kept here until we reach that mast
 | L-001 | ✅ 2026-12-23 `sabir/discount-master-only` | **Done.** Original task: Batchwise discount is missing on product cards. Test: card ₹26.54, customer pays ₹21.67 | `resolveLowestListingPriceForStock` in `app/Http/Helpers.php` only looks at lots that have their own discount | `[BATCH]` `[STOREFRONT]` | 2026-12-23 |
 | L-002 | ✅ 2026-12-23 `sabir/discount-master-only` | **Done.** Original task: Cards show "Product 2% OFF" and "Batch 20% OFF" together when only one applies. A productwise discount is also labelled "Batch". The product page breakdown has the same problem in the code | `product_box_1`, `product_box_2`, `product_box_ready_list`, `frontend/layouts/app.blade.php` | `[STOREFRONT]` | 2026-12-23 |
 | L-003 | ✅ 2026-12-23 `sabir/discount-master-only` | **Done.** Original task: Product page "Discount Applied" badge never appears. Nothing switches it on | `#combined-discount-badge` in `product_details/details.blade.php` | `[STOREFRONT]` | 2026-12-23 |
-| L-004 | 🔧 | **Partly done:** Amountwise and Couponwise now come off the bill (`app/Services/BillOffers.php`). Left: Scheme and Pointwise rows can be saved but never change a bill. Decide what each should do | `activeRows` in `app/Services/MasterPricing.php` | `[COUPON]` `[ORDER]` | 2026-12-23 |
-| L-005 | ⬜ | Quantity offers are not shown on cards, which only show the price for 1 piece | `product_listing_discount_breakdown` in `app/Http/Helpers.php` | `[STOREFRONT]` | 2026-12-23 |
+| L-004 | ✅ 2026-12-24 `sabir/live` | **Done.** Scheme offers give free goods in the cart and on the bill (once per bill, the slab reached; the free goods can be another product). Pointwise offers are saved on the order and paid into the wallet when it is paid, 1 point = 1 rupee. The old scheme number on each size no longer gives anything | `MasterPricing::scheme`, `app/Services/SchemeOffers.php`, `BillOffers::points`, `WalletRewardService::creditPoints` | `[COUPON]` `[ORDER]` `[PAYMENT]` | 2026-12-23 |
+| L-005 | 🔧 | **Partly done 2026-12-24:** cards now price at the size's minimum order quantity, so an offer that starts there shows. Left: an offer that only starts at a higher quantity is still not mentioned on cards | `resolveLowestListingPriceForStock` in `app/Http/Helpers.php` | `[STOREFRONT]` | 2026-12-23 |
 | L-006 | 🔧 | **Partly done:** order lines now save the offer ID and type once `sqlupdates/order_details_discount_master.sql` has been run. Left: decide whether to print the offer code on the invoice. Original task: The discount ID is not saved on the order or named on the invoice | `app/Services/OrderPlacementService.php`, `invoice2.blade.php` | `[ORDER]` `[INVOICE]` | 2026-12-23 |
-| L-021 | ⬜ | Mobile app cart and orders do not use Amountwise or Couponwise offers yet; only the website and Add Order do. Do with L-014 before turning the app on | `Api/V2/CheckoutController.php`, `CartController.php`, `OrderController.php` | `[APP]` `[COUPON]` `[ORDER]` | 2026-12-23 |
+| L-021 | ✅ 2026-12-24 `sabir/live` | **Done:** app cart, coupon box, coupon list and orders use Amountwise, Couponwise, Scheme and Pointwise offers like the website | `Api/V2/CheckoutController.php`, `CartController.php`, `OrderController.php`, `CouponController.php` | `[APP]` `[COUPON]` `[ORDER]` | 2026-12-23 |
 | L-022 | ⬜ | Discount Master coupons have no use limit, so one customer can use a code on every order until it ends. Decide if a limit is needed | `app/Services/BillOffers.php` | `[COUPON]` | 2026-12-23 |
+
+**Decisions (2026-12-24):** Discount Master is the only source of discounts everywhere. Old Coupons, Flash Deals and Category-wise Discount are switched off and hidden (`LEGACY_DISCOUNTS_ENABLED=true` brings the old screens and old product discounts back; old coupon codes stay off either way). Scheme free goods are given once per bill. Points become wallet money. Staff may still type their own discount, Amountwise amount or rate on Add Order. Wallet gift rewards, referral reward and Today's Deal stay as they are.
+
+| ID | Status | Task | Where | Also touches | Added |
+|---|---|---|---|---|---|
+| L-023 | ⬜ | "You save" lines are measured from MRP, not from a Discount Master offer: product page "Total You Save", invoice "You save" and "Average discount", customer "Total Saved" page. Decide whether they stay, change to the offer only, or go | `frontend/layouts/app.blade.php`, `invoice2.blade.php`, `PurchaseHistoryController::spendAndSave` | `[STOREFRONT]` `[INVOICE]` | 2026-12-24 |
+| L-024 | ⬜ | Seller panel and digital product forms still have discount boxes (saved but unused, no notice), and the seller order page has no Bill Discount row. Sellers are switched off today; fix before turning them on | `seller/product/products/*`, `backend/product/digital_products/*`, `seller/orders/show.blade.php` | `[PRODUCT]` `[ORDER]` | 2026-12-24 |
+| L-026 | ⬜ | Points paid into the wallet are not taken back when a paid order is later cancelled or refunded (wallet gift rewards behave the same). Decide if they should be | `WalletRewardService::creditPoints` | `[PAYMENT]` `[ORDER]` | 2026-12-24 |
+| L-027 | ⬜ | Old discount data is still saved but unused: product discounts (638 locally), old coupons, flash deals, the scheme number on sizes and lots. Remove with a file in `sqlupdates/` once the client confirms nothing is needed from it | `products`, `product_batches`, `product_stocks`, `coupons`, `flash_deals` | `[PRODUCT]` `[COUPON]` `[FLASH-DEAL]` | 2026-12-24 |
 
 ## Batch Master `[BATCH]`
 
 | ID | Status | Task | Where | Also touches | Added |
 |---|---|---|---|---|---|
-| L-007 | ⬜ | List shows expired offers: 13 batches of SKU id 4692 hold 9%, 5% and 23%, but those offers ended in October | `attachListingDiscounts` in `BatchMasterController.php` has no date check, and old values are saved on the rows | `[DISCOUNT]` | 2026-12-23 |
+| L-007 | ✅ 2026-12-24 `sabir/live` | **Done:** the list shows only offers running today and no longer falls back to the percent saved on the lot. Original task: list shows expired offers (13 batches of SKU id 4692) | `attachListingDiscounts` in `BatchMasterController.php` | `[DISCOUNT]` | 2026-12-23 |
 | L-020 | ⬜ | Invoice prints the product's old expiry (DOTMEC shows 01-25) when the batch has no expiry saved. 1,620 in-stock batches have none. Print a dash instead, and get the real dates | Line 650 of `resources/views/backend/invoices/invoice2.blade.php` | `[INVOICE]` | 2026-12-23 |
 
 ## Coupon `[COUPON]`
 
 | ID | Status | Task | Where | Also touches | Added |
 |---|---|---|---|---|---|
-| L-008 | ⬜ | Coupons page advertises "150% OFF" (`WELCOME150` is set to 150 percent, `CART200` to 200 percent). Ask whether these should be rupees. Data fix goes in `sqlupdates/` | `/coupons` | `[STOREFRONT]` | 2026-12-23 |
+| L-008 | ❌ 2026-12-24 | **Dropped:** the Coupons page now lists Discount Master coupons only, so `WELCOME150` and `CART200` are no longer shown or accepted | `/coupons` | `[STOREFRONT]` | 2026-12-23 |
 
 ## Orders and invoice `[ORDER]` `[INVOICE]`
 
@@ -67,8 +76,8 @@ Things found while working on something else, kept here until we reach that mast
 
 | ID | Status | Task | Where | Also touches | Added |
 |---|---|---|---|---|---|
-| L-011 | ⬜ | Search suggestions can show a wrong price. Test: ₹10.14 shown, real price ₹18.28 | `ajax_search`, `search_content.blade.php`. Cause not confirmed yet | `[PRICE]` | 2026-12-23 |
-| L-012 | ⬜ | "Discount % High to Low" sorting ignores Discount Master and batch discounts | `Search2Controller.php`, `discount-desc` | `[DISCOUNT]` `[BATCH]` | 2026-12-23 |
+| L-011 | ✅ 2026-12-24 `sabir/live` | **Done.** Cause: the suggestion query did not load whether the product has sizes, so it was priced from the product row and that wrong price was also cached for the cards. Cards, suggestions and the product page now use one price | `ajax_search` in `Search2Controller.php`, `listing_price_pair` in `app/Http/Helpers.php` | `[PRICE]` | 2026-12-23 |
+| L-012 | ✅ 2026-12-24 `sabir/live` | **Done:** the sort uses the Discount Master offer on each product | `orderByDiscountMasterOffer` in `Search2Controller.php`, `MasterPricing::percentByProduct` | `[DISCOUNT]` `[BATCH]` | 2026-12-23 |
 | L-013 | ⬜ | Small display gaps: the crossed-out old price on cards is hidden, and the cart does not mention the discount. Ask whether both should show | `product_box_*`, cart page | `[DISCOUNT]` | 2026-12-23 |
 | L-019 | ⬜ | Product page logs a browser error "License expired". The page still works. Find which add-on it comes from | Console on `/product/dotmec-8`. Source not found yet | — | 2026-12-23 |
 
@@ -76,7 +85,9 @@ Things found while working on something else, kept here until we reach that mast
 
 | ID | Status | Task | Where | Also touches | Added |
 |---|---|---|---|---|---|
-| L-014 | ⬜ | App size price is wrong: ₹6.09 instead of ₹14.92. It ignores customer price lists, batches and Discount Master. The app connection is off locally, so fix this before turning it on | `getPrice` in `Api/V2/ProductController.php` | `[PRICE]` `[BATCH]` `[DISCOUNT]` | 2026-12-23 |
+| L-014 | ✅ 2026-12-24 `sabir/live` | **Done:** the app price uses the same calculation as the website and a signed-in app customer gets their own price list (`PriceForApiUser`). The app is still switched off; see L-025 before turning it on | `getPrice` in `Api/V2/ProductController.php` | `[PRICE]` `[BATCH]` `[DISCOUNT]` | 2026-12-23 |
+
+| L-025 | ⬜ | **Before turning the app on:** the local `personal_access_tokens` table has no `expires_at` column, so app sign-in fails with a database error. Check the live table and add the column with a file in `sqlupdates/` if it is missing there too | `personal_access_tokens` | — | 2026-12-24 |
 
 ## Purchase History `[PURCHASE-HISTORY]`
 

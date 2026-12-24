@@ -27,36 +27,13 @@ class CartController extends Controller
             return;
         }
 
-        $coupon = Coupon::where('code', $couponApplied->coupon_code)->first();
-        $ownerId = $couponApplied->owner_id;
+        // Coupons are Discount Master Couponwise offers only: re-share the discount over what is left
+        // in the cart, or take it off when the bill no longer qualifies.
         $cartQuery = $couponApplied->user_id
             ? Cart::where('user_id', $couponApplied->user_id)
             : Cart::where('temp_user_id', $couponApplied->temp_user_id);
-
-        (clone $cartQuery)->where('owner_id', $ownerId)->update([
-            'discount' => 0,
-            'coupon_code' => null,
-            'coupon_applied' => 0,
-        ]);
-
-        if (!$coupon) {
-            return;
-        }
-
-        $activeOwnerCarts = (clone $cartQuery)->where('owner_id', $ownerId)->active()->get();
-        $couponResult = coupon_cart_discount_allocations($coupon, $activeOwnerCarts, json_decode($coupon->details));
-
-        foreach ($activeOwnerCarts as $cartItem) {
-            $lineDiscount = $couponResult['allocations'][(int) $cartItem->id] ?? 0;
-            if ($lineDiscount <= 0) {
-                continue;
-            }
-
-            $cartItem->discount = $lineDiscount;
-            $cartItem->coupon_code = $coupon->code;
-            $cartItem->coupon_applied = 1;
-            $cartItem->save();
-        }
+        (clone $cartQuery)->update(['discount' => 0, 'coupon_code' => null, 'coupon_applied' => 0]);
+        \App\Services\BillOffers::applyCouponToCart($couponApplied->coupon_code, (clone $cartQuery)->active()->where('is_scheme', 0)->get());
     }
 
     protected function schemeCartQuery(Cart $paidCart)
@@ -97,85 +74,13 @@ class CartController extends Controller
 
     protected function getSchemePreview(Cart $paidCart, Product $product, $stock, int $newPaidQty, $newPaidBatchId): array
     {
-        $paidCarts = $this->paidCartQuery($paidCart)
-            ->when($paidCart->exists, function ($query) use ($paidCart) {
-                $query->where('id', '!=', $paidCart->id);
-            })
-            ->get();
-
-        $totalPaidQty = $paidCarts->sum('quantity') + $newPaidQty;
-        $reservations = [];
-        foreach ($paidCarts as $cart) {
-            if ($cart->batch_id) {
-                $reservations[(int) $cart->batch_id] = ($reservations[(int) $cart->batch_id] ?? 0) + (int) $cart->quantity;
-            }
-        }
-        if ($newPaidBatchId) {
-            $reservations[(int) $newPaidBatchId] = ($reservations[(int) $newPaidBatchId] ?? 0) + $newPaidQty;
-        }
-
-        $minQty = optional($stock)->min_qty ?? $product->min_qty ?? 1;
-        $schemeQty = calculate_scheme_qty($totalPaidQty, $minQty, (int) (optional($stock)->scheme ?? 0));
-
-        return [
-            'scheme_qty' => $schemeQty,
-            'allocation' => allocate_scheme_free_batches($stock, $schemeQty, $reservations),
-        ];
+        // Free goods come from Discount Master Schemewise offers only.
+        return \App\Services\SchemeOffers::preview($paidCart, $newPaidQty, $newPaidBatchId);
     }
 
     protected function syncSchemeCartLinesForStock(Cart $paidCart, Product $product, $stock): bool
     {
-        $this->schemeCartQuery($paidCart)->delete();
-
-        $paidCarts = $this->paidCartQuery($paidCart)->get();
-        $totalPaidQty = (int) $paidCarts->sum('quantity');
-        $minQty = optional($stock)->min_qty ?? $product->min_qty ?? 1;
-        $schemeQty = calculate_scheme_qty($totalPaidQty, $minQty, (int) (optional($stock)->scheme ?? 0));
-
-        if ($schemeQty <= 0) {
-            return true;
-        }
-
-        $reservations = [];
-        foreach ($paidCarts as $cart) {
-            if ($cart->batch_id) {
-                $reservations[(int) $cart->batch_id] = ($reservations[(int) $cart->batch_id] ?? 0) + (int) $cart->quantity;
-            }
-        }
-
-        $allocation = allocate_scheme_free_batches($stock, $schemeQty, $reservations);
-        if (!$allocation['success']) {
-            return false;
-        }
-
-        foreach ($allocation['allocations'] as $row) {
-            $identity = array_merge($this->cartOwnerIdentity($paidCart), [
-                'variation' => $paidCart->variation,
-                'id_variant' => $paidCart->id_variant,
-                'product_id' => $paidCart->product_id,
-                'batch_id' => $row['batch_id'],
-                'is_scheme' => 1,
-            ]);
-
-            $schemeCart = Cart::firstOrNew($identity);
-            $schemeCart->quantity = (int) $row['quantity'];
-            $schemeCart->owner_id = $product->user_id;
-            $schemeCart->price = 0;
-            $schemeCart->before_productandbatch_discount = 0;
-            $schemeCart->mrp_price = 0;
-            $schemeCart->sale_price = 0;
-            $schemeCart->tax = 0;
-            $schemeCart->shipping_cost = 0;
-            $schemeCart->discount = 0;
-            $schemeCart->coupon_code = '';
-            $schemeCart->coupon_applied = 0;
-            $schemeCart->status = $paidCart->status ?? 1;
-            $schemeCart->address_id = $paidCart->address_id ?? 0;
-            $schemeCart->product_referral_code = null;
-            $schemeCart->save();
-        }
-
-        return true;
+        return \App\Services\SchemeOffers::syncCart($paidCart);
     }
 
     public function summary(Request $request)
@@ -192,11 +97,20 @@ class CartController extends Controller
                 'tax' => format_price(0.00),
                 'shipping_cost' => format_price(0.00),
                 'discount' => format_price(0.00),
+                'amountwise_discount' => format_price(0.00),
+                'points_earned' => 0,
                 'grand_total' => format_price(0.00),
                 'grand_total_value' => 0.00,
                 'coupon_code' => "",
                 'coupon_applied' => false,
             ]);
+        }
+
+        // Today's Discount Master prices, coupon share and free goods, not the ones saved when added.
+        if (\App\Services\CartPricing::refresh($items)) {
+            $items = $items->first()->user_id
+                ? Cart::where('user_id', $items->first()->user_id)->active()->get()
+                : Cart::where('temp_user_id', $items->first()->temp_user_id)->active()->get();
         }
 
         $sum = 0.00;
@@ -210,7 +124,9 @@ class CartController extends Controller
 
         $shipping_cost = $items->sum('shipping_cost');
         $discount = $items->sum('discount');
-        $sum = ($subtotal + $tax + $shipping_cost) - $discount;
+        // The Amountwise offer comes off the goods by itself, never more than is left after the coupon.
+        $amountwise = min(\App\Services\BillOffers::amountwise($items), max(0, $subtotal - $discount));
+        $sum = ($subtotal + $tax + $shipping_cost) - $discount - $amountwise;
         $couponAppliedItem = $items->firstWhere('coupon_applied', 1);
 
         return response()->json([
@@ -218,6 +134,8 @@ class CartController extends Controller
             'tax' => single_price($tax),
             'shipping_cost' => single_price($shipping_cost),
             'discount' => single_price($discount),
+            'amountwise_discount' => single_price($amountwise),
+            'points_earned' => \App\Services\BillOffers::points($items),
             'grand_total' => single_price($sum),
             'grand_total_value' => convert_price($sum),
             'coupon_code' => $couponAppliedItem ? $couponAppliedItem->coupon_code : "",
@@ -264,7 +182,7 @@ class CartController extends Controller
                     foreach ($shop_items_raw_data as $shop_items_raw_data_item) {
                         $product = Product::where('id', $shop_items_raw_data_item["product_id"])->first();
                         $price = cart_product_price($shop_items_raw_data_item, $product, false, false) * intval($shop_items_raw_data_item["quantity"]);
-                        $tax = cart_product_tax($shop_items_raw_data_item, $product, false);
+                        $tax = cart_product_tax($shop_items_raw_data_item, $product, false) * intval($shop_items_raw_data_item["quantity"]);
                         $shop_items_data_item["id"] = intval($shop_items_raw_data_item["id"]);
                         $shop_items_data_item["status"] = intval($shop_items_raw_data_item["status"]);
                         $shop_items_data_item["owner_id"] = intval($shop_items_raw_data_item["owner_id"]);
@@ -280,6 +198,10 @@ class CartController extends Controller
                         $shop_items_data_item["price"] = single_price($price);
                         $shop_items_data_item["currency_symbol"] = $currency_symbol;
                         $shop_items_data_item["tax"] = single_price($tax);
+                        // Rate before and after the Discount Master offer, so the app can show the saving.
+                        $shop_items_data_item["unit_price"] = single_price((float) ($shop_items_raw_data_item["sale_price"] ?? 0));
+                        $shop_items_data_item["stroked_price"] = single_price((float) ($shop_items_raw_data_item["before_productandbatch_discount"] ?? 0));
+                        $shop_items_data_item["has_discount"] = (float) ($shop_items_raw_data_item["before_productandbatch_discount"] ?? 0) - (float) ($shop_items_raw_data_item["sale_price"] ?? 0) > 0.0005;
                         $shop_items_data_item["shipping_cost"] = (float) $shop_items_raw_data_item["shipping_cost"];
                         $shop_items_data_item["quantity"] = intval($shop_items_raw_data_item["quantity"]);
                         $shop_items_data_item["is_scheme"] = (bool) ($shop_items_raw_data_item["is_scheme"] ?? false);
@@ -365,7 +287,7 @@ class CartController extends Controller
         $tax = 0;
         $quantity = $request->quantity;
 
-        $product_stock = $product->stocks->where('variant', $variant)->first();
+        $product_stock = $product->stocks->where('variant', $variant)->where('is_hidden', 0)->first();
         if (!$product_stock) {
             return response()->json([
                 'result' => false,
@@ -386,6 +308,19 @@ class CartController extends Controller
                     'temp_user_id' => $temp_user_id,
                     'message' => translate("Stock out")
                 ], 200);
+            }
+        }
+
+        if (!$selectedBatch && $product->digital == 0) {
+            // No lot sent: take the cheapest lot in stock, as the website does. Without a lot a
+            // Batchwise offer is never given and the stock is not taken from any lot.
+            foreach (valid_batches_for_stock($product_stock, true) as $candidateBatch) {
+                $candidatePrice = resolvePrice($product, $product_stock, $candidateBatch, max(1, (int) $quantity))['sale_price'];
+                if (!isset($lowestPrice) || $candidatePrice < $lowestPrice) {
+                    $lowestPrice = $candidatePrice;
+                    $selectedBatch = $candidateBatch;
+                    $batchId = $candidateBatch->id;
+                }
             }
         }
 
@@ -676,7 +611,7 @@ class CartController extends Controller
             if ($product && $stock && $this->paidCartQuery($cart)->exists()) {
                 $this->syncSchemeCartLinesForStock($cart, $product, $stock);
             } else {
-                $this->schemeCartQuery($cart)->delete();
+                \App\Services\SchemeOffers::syncCart($cart);
             }
             $ownerCarts = $cart->user_id
                 ? Cart::where('user_id', $cart->user_id)->get()
@@ -707,28 +642,16 @@ class CartController extends Controller
                     Cart::where('user_id', $user_id)->get() :
                     ($temp_user_id != null ? Cart::where('temp_user_id', $temp_user_id)->get() : [] );
 
-        $carts->toQuery()->update(['status' => 0]);
+        $coupon_code = optional($carts->firstWhere('coupon_applied', 1))->coupon_code;
+        $carts->toQuery()->update(['status' => 0, 'discount' => 0, 'coupon_code' => null, 'coupon_applied' => 0]);
         if($product_ids != null){
             $carts->toQuery()->whereIn('product_id', $product_ids)->where('is_scheme', 0)->update(['status' => 1]);
             $activePaidCarts = $carts->whereIn('product_id', $product_ids)->where('is_scheme', 0);
-            foreach ($activePaidCarts as $paidCart) {
-                $schemeQuery = $carts->toQuery()
-                    ->where('product_id', $paidCart->product_id)
-                    ->where('is_scheme', 1);
-
-                if ($paidCart->id_variant) {
-                    $schemeQuery->where('id_variant', $paidCart->id_variant);
-                } else {
-                    $schemeQuery->where('variation', $paidCart->variation);
-                }
-
-                if ($paidCart->user_id) {
-                    $schemeQuery->where('user_id', $paidCart->user_id);
-                } else {
-                    $schemeQuery->where('temp_user_id', $paidCart->temp_user_id);
-                }
-
-                $schemeQuery->update(['status' => 1]);
+            if ($activePaidCarts->first()) {
+                \App\Services\SchemeOffers::syncCart($activePaidCarts->first());
+            }
+            if ($coupon_code) {
+                \App\Services\BillOffers::applyCouponToCart($coupon_code, $carts->toQuery()->whereIn('product_id', $product_ids)->where('is_scheme', 0)->get());
             }
         }
 

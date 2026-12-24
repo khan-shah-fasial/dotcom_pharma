@@ -134,7 +134,15 @@
 
             @php
                 $rewardPreview = get_gift_reward_preview($total);
+                // Points from a Discount Master Pointwise offer: 1 point is 1 rupee in the wallet once the order is paid.
+                $offerPoints = \App\Services\BillOffers::points($carts);
             @endphp
+
+            @if ($offerPoints > 0)
+                <div class="mt-2 fs-13 text-success" id="cart-offer-points">
+                    {{ str_replace(':points', $offerPoints + 0, translate('You will earn :points points on this order. They are added to your wallet after payment.')) }}
+                </div>
+            @endif
 
             @if (!empty($rewardPreview['enabled']))
                 @if (!empty($rewardPreview['matched_reward']))
@@ -156,9 +164,6 @@
 
             <!-- Coupon System -->
             @if (get_setting('coupon_system') == 1)
-                <div class="mt-2 fs-12 text-muted">
-                    {{ translate('Some coupons do not apply to products that already have a product or batch discount.') }}
-                </div>
                 @if ($coupon_discount > 0 && $coupon_code)
                     <div class="mt-3">
                         <form class="" id="remove-coupon-form" enctype="multipart/form-data">

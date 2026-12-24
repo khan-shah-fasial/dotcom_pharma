@@ -55,6 +55,8 @@ class OrderPlacementService
 
         if ($options['source'] !== 'backend') {
             $this->dropBackendOnlyFields($request);
+            // The order charges today's Discount Master prices, not the ones saved when the line was added.
+            $this->withPricingUser($customer, fn () => CartPricing::refresh($lines, false, false));
         }
 
         return $this->placeFromLines($customer, $lines, $request, $options);
@@ -540,7 +542,7 @@ class OrderPlacementService
             $order->document_type_custom ?? ($options['document_type_custom'] ?? null)
         );
         $options['stock_effect'] = $stockEffect;
-        $schemeAllocationsByGroup = $this->prepareSchemeAllocations($sellerProduct, $stockEffect);
+        $schemeAllocationsByGroup = $this->prepareSchemeAllocations($sellerProduct, $stockEffect, $customer);
 
         foreach ($sellerProduct as $cartItem) {
             $product = Product::find($cartItem['product_id']);
@@ -658,10 +660,6 @@ class OrderPlacementService
 
             $shipping += $orderDetail->shipping_cost;
 
-            if (addon_is_activated('club_point')) {
-                $orderDetail->earn_point = $product->earn_point;
-            }
-
             $orderDetail->save();
 
             foreach (($schemeGroupsWritten[$groupKey] ?? false) ? [] : ($schemeAllocationsByGroup[$groupKey]['allocations'] ?? []) as $allocation) {
@@ -712,6 +710,10 @@ class OrderPlacementService
 
         $order->amountwise_discount = $this->amountwiseDiscount($sellerProduct, $customer, $order->amountwise_discount, $couponDiscount);
         $order->grand_total = round($order->grand_total - $order->amountwise_discount, 3);
+        if (Order::storesPoints()) {
+            // Discount Master Pointwise offer: fixed now, paid into the wallet when the order is paid.
+            $order->points_earned = $this->withPricingUser($customer, fn () => BillOffers::points($sellerProduct));
+        }
 
         if ($couponDiscount > 0) {
             $order->coupon_discount = $couponDiscount;
@@ -720,13 +722,6 @@ class OrderPlacementService
             if ($couponCode != null) {
                 if (Schema::hasColumn($order->getTable(), 'coupon_code')) {
                     $order->coupon_code = $couponCode;
-                }
-                $coupon = Coupon::where('code', $couponCode)->first();
-                if ($coupon) {
-                    $couponUsage = new CouponUsage;
-                    $couponUsage->user_id = $customer->id;
-                    $couponUsage->coupon_id = $coupon->id;
-                    $couponUsage->save();
                 }
             }
         }
@@ -760,12 +755,19 @@ class OrderPlacementService
             $schemeBatchForDeduction->save();
         }
 
+        // The free goods can be another product than the one bought (Discount Master "Scheme Product").
+        $product = $allocation['product'] ?? $product;
+        $productVariation = array_key_exists('variation', $allocation) ? $allocation['variation'] : $productVariation;
         $schemeBatch = $allocation['batch'] ?? ($allocation['batch_id'] ? ProductBatch::find($allocation['batch_id']) : null);
         $schemeDetail = new OrderDetail;
         $schemeDetail->order_id = $order->id;
         $schemeDetail->seller_id = $product->user_id;
         $schemeDetail->product_id = $product->id;
         $schemeDetail->variation = $productVariation;
+        if (!empty($allocation['discount_master_id']) && OrderDetail::storesDiscountMaster()) {
+            $schemeDetail->discount_master_id = $allocation['discount_master_id'];
+            $schemeDetail->discount_master_type = 'schemewise';
+        }
         $schemeDetail->batch_id = $allocation['batch_id'] ?? null;
         $schemeDetail->price = 0;
         $schemeDetail->before_productandbatch_discount = 0;
@@ -1016,7 +1018,7 @@ class OrderPlacementService
             $this->fail('items', translate('Please add at least one product.'));
         }
 
-        $this->prepareSchemeAllocations($lines, $stockEffect);
+        $this->prepareSchemeAllocations($lines, $stockEffect, $customer);
 
         return $lines;
     }
@@ -1227,7 +1229,7 @@ class OrderPlacementService
 
     protected function summarizeLines(Collection $lines, string $stockEffect = 'minus', ?User $customer = null, ?Request $request = null): array
     {
-        $schemeAllocationsByGroup = $this->prepareSchemeAllocations($lines, $stockEffect);
+        $schemeAllocationsByGroup = $this->prepareSchemeAllocations($lines, $stockEffect, $customer);
         $schemeQtyByGroup = collect($schemeAllocationsByGroup)
             ->map(fn ($row) => collect($row['allocations'] ?? [])->sum('quantity'))
             ->all();
@@ -1582,7 +1584,7 @@ class OrderPlacementService
         ];
     }
 
-    protected function prepareSchemeAllocations(Collection $sellerProduct, string $stockEffect = 'minus'): array
+    protected function prepareSchemeAllocations(Collection $sellerProduct, string $stockEffect = 'minus', ?User $customer = null): array
     {
         $requiresStockCheck = $stockEffect === 'minus';
         $schemeAllocationsByGroup = [];
@@ -1639,20 +1641,30 @@ class OrderPlacementService
                 }
             }
 
-            $minQty = $groupStock->min_qty ?? $groupProduct->min_qty ?? 1;
-            $schemeQty = calculate_scheme_qty($paidGroupItems->sum('quantity'), $minQty, (int) ($groupStock->scheme ?? 0));
-            $schemePreview = allocate_scheme_free_batches($groupStock, $schemeQty, $requiresStockCheck ? $reservations : []);
+            // Free goods come from Discount Master Schemewise offers only, for the customer being billed.
+            $findScheme = fn () => MasterPricing::scheme($groupProduct, $groupStock, $paidGroupItems);
+            $scheme = $customer ? $this->withPricingUser($customer, $findScheme) : $findScheme();
+            $schemeQty = (int) ($scheme['free_qty'] ?? 0);
+            $freeStock = $scheme['free_stock'] ?? $groupStock;
+            $sameStock = (int) $freeStock->id === (int) $groupStock->id;
+            $freeProduct = $sameStock ? $groupProduct : $freeStock->product;
+            $schemePreview = allocate_scheme_free_batches($freeStock, $schemeQty, $requiresStockCheck && $sameStock ? $reservations : []);
             if ($requiresStockCheck && !$schemePreview['success']) {
-                $this->fail('items', translate('The requested scheme quantity is not available for ') . $groupProduct->getTranslation('name'));
+                $this->fail('items', translate('The requested scheme quantity is not available for ') . $freeProduct->getTranslation('name'));
             }
             $allocations = $schemePreview['allocations'];
             if (!$requiresStockCheck && $schemeQty > 0 && empty($allocations)) {
-                $fallbackBatch = valid_batches_for_stock($groupStock, true)->first();
+                $fallbackBatch = valid_batches_for_stock($freeStock, true)->first();
                 $allocations = [[
                     'batch' => $fallbackBatch,
-                    'batch_id' => $fallbackBatch ? (int) $fallbackBatch->id : ($paidGroupItems->first()['batch_id'] ?? null),
+                    'batch_id' => $fallbackBatch ? (int) $fallbackBatch->id : ($sameStock ? ($paidGroupItems->first()['batch_id'] ?? null) : null),
                     'quantity' => $schemeQty,
                 ]];
+            }
+            foreach ($allocations as $index => $allocation) {
+                $allocations[$index]['product'] = $freeProduct;
+                $allocations[$index]['variation'] = $sameStock ? ($firstItem['variation'] ?? null) : $freeStock->variant;
+                $allocations[$index]['discount_master_id'] = $scheme['discount_id'] ?? null;
             }
 
             $schemeAllocationsByGroup[$groupKey] = [
@@ -1693,7 +1705,7 @@ class OrderPlacementService
     protected function recheckCouponOffer(Collection $lines): void
     {
         $code = $lines->filter(fn ($line) => (float) ($line['discount'] ?? 0) > 0)->pluck('coupon_code')->filter()->first();
-        if (!$code || Coupon::where('code', $code)->exists()) {
+        if (!$code) {
             return;
         }
         $offer = BillOffers::coupon($code);
@@ -1718,82 +1730,23 @@ class OrderPlacementService
             return;
         }
 
-        $coupon = Coupon::where('code', $couponCode)->first();
-        $userCoupon = null;
-        $message = translate('This coupon is not applicable to your cart products!');
-
-        if (!$coupon && ($offer = BillOffers::coupon($couponCode))) {
-            $allocations = BillOffers::couponAllocations($offer, $lines);
-            if ($allocations === [] && $throwOnInvalid) {
-                $this->fail('coupon_code', translate('The bill total is outside the range for this coupon.'));
-            }
-            foreach ($lines as $line) {
-                $line->discount = $allocations[(int) $line->id] ?? 0;
-                $line->coupon_code = $line->discount > 0 ? trim((string) $offer->coupon_code) : null;
-                $line->coupon_applied = $line->discount > 0 ? 1 : 0;
-            }
-            return;
-        }
-
-        if (!$coupon) {
+        // Coupons are Discount Master Couponwise offers only; codes from the old Coupons page do nothing.
+        $offer = BillOffers::coupon($couponCode);
+        if (!$offer) {
             if ($throwOnInvalid) {
                 $this->fail('coupon_code', translate('Invalid coupon code!'));
             }
             return;
         }
 
-        if ($coupon->type === 'welcome_base') {
-            $userCoupon = $customer->userCoupon;
-            if (!$userCoupon || $userCoupon->expiry_date < strtotime(date('d-m-Y H:i:s'))) {
-                if ($throwOnInvalid) {
-                    $this->fail('coupon_code', translate('This coupon is expired.'));
-                }
-                return;
-            }
-        } else {
-            $validDate = strtotime(date('d-m-Y')) >= $coupon->start_date && strtotime(date('d-m-Y')) <= $coupon->end_date;
-            if (!$validDate) {
-                if ($throwOnInvalid) {
-                    $this->fail('coupon_code', translate('This coupon is expired.'));
-                }
-                return;
-            }
+        $allocations = BillOffers::couponAllocations($offer, $lines);
+        if ($allocations === [] && $throwOnInvalid) {
+            $this->fail('coupon_code', translate('The bill total is outside the range for this coupon.'));
         }
-
-        if (CouponUsage::where('user_id', $customer->id)->where('coupon_id', $coupon->id)->exists()) {
-            if ($throwOnInvalid) {
-                $this->fail('coupon_code', translate('You already used this coupon!'));
-            }
-            return;
-        }
-
-        $ownerLines = $lines->filter(fn ($line) => (int) ($line['owner_id'] ?? 0) === (int) $coupon->user_id)->values();
-        $couponResult = coupon_cart_discount_allocations(
-            $coupon,
-            $ownerLines,
-            json_decode($coupon->details),
-            $userCoupon,
-            true
-        );
-
-        if (($couponResult['discount'] ?? 0) <= 0) {
-            if ($throwOnInvalid) {
-                if (($couponResult['excluded_discounted_items_count'] ?? 0) > 0) {
-                    $message = translate('Coupon discount is not applied to products that already have product or batch discounts.');
-                }
-                $this->fail('coupon_code', $message);
-            }
-            return;
-        }
-
-        foreach ($ownerLines as $line) {
-            $lineDiscount = $couponResult['allocations'][(int) $line->id] ?? 0;
-            if ($lineDiscount <= 0) {
-                continue;
-            }
-            $line->discount = $lineDiscount;
-            $line->coupon_code = $couponCode;
-            $line->coupon_applied = 1;
+        foreach ($lines as $line) {
+            $line->discount = $allocations[(int) $line->id] ?? 0;
+            $line->coupon_code = $line->discount > 0 ? trim((string) $offer->coupon_code) : null;
+            $line->coupon_applied = $line->discount > 0 ? 1 : 0;
         }
     }
 

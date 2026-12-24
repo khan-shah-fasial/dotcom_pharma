@@ -17,7 +17,7 @@ class WishlistCollection extends ResourceCollection
                         'name' => $data->product->name,
                         'slug' => $data->product->slug,
                         'thumbnail_image' => uploaded_asset($data->product->thumbnail_img),
-                        'base_price' => format_price(home_base_price($data->product, false)) ,
+                        'base_price' => format_price(home_discounted_base_price($data->product, false)) ,
                         'rating' => (double) $data->product->rating,
                     ]
                 ];

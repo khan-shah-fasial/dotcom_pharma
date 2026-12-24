@@ -494,6 +494,8 @@ margin-left: 42px;
                                 </div>
                             </div>
 
+                            {{-- Flash Deals are switched off (discounts come from Discount Master only). --}}
+                            @if (legacy_discounts_apply())
                             <!-- Flash Deal -->
                             <h5 class="mb-3 mt-4 pb-3 fs-17 fw-700" style="border-bottom: 1px dashed #e4e5eb;">
                                 {{translate('Flash Deal')}}
@@ -515,6 +517,7 @@ margin-left: 42px;
                                     </div>
                                 </div>
                             </div>
+                            @endif
 
                             @include('backend.product.products.partials.discount_view_only', ['product' => null])
 

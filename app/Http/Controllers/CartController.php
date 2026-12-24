@@ -33,41 +33,13 @@ class CartController extends Controller
             return;
         }
 
-        $coupon = Coupon::where('code', $couponApplied->coupon_code)->first();
-        $ownerId = $couponApplied->owner_id;
+        // Coupons are Discount Master Couponwise offers only: re-share the discount over what is left
+        // in the cart, or take it off when the bill no longer qualifies.
         $cartQuery = $couponApplied->user_id
             ? Cart::where('user_id', $couponApplied->user_id)
             : Cart::where('temp_user_id', $couponApplied->temp_user_id);
-
-        $ownerCartsQuery = (clone $cartQuery)->where('owner_id', $ownerId);
-        $ownerCartsQuery->update([
-            'discount' => 0,
-            'coupon_code' => null,
-            'coupon_applied' => 0,
-        ]);
-
-        $activeOwnerCarts = (clone $cartQuery)->where('owner_id', $ownerId)->active()->get();
-        if (!$coupon) {
-            \App\Services\BillOffers::applyCouponToCart($couponApplied->coupon_code, $activeOwnerCarts);
-            return;
-        }
-
-        $userCoupon = ($coupon->type === 'welcome_base' && auth()->user())
-            ? auth()->user()->userCoupon
-            : null;
-        $couponResult = coupon_cart_discount_allocations($coupon, $activeOwnerCarts, json_decode($coupon->details), $userCoupon);
-
-        foreach ($activeOwnerCarts as $cartItem) {
-            $lineDiscount = $couponResult['allocations'][(int) $cartItem->id] ?? 0;
-            if ($lineDiscount <= 0) {
-                continue;
-            }
-
-            $cartItem->discount = $lineDiscount;
-            $cartItem->coupon_code = $coupon->code;
-            $cartItem->coupon_applied = 1;
-            $cartItem->save();
-        }
+        (clone $cartQuery)->update(['discount' => 0, 'coupon_code' => null, 'coupon_applied' => 0]);
+        \App\Services\BillOffers::applyCouponToCart($couponApplied->coupon_code, (clone $cartQuery)->active()->where('is_scheme', 0)->get());
     }
 
     protected function schemeCartQuery(Cart $paidCart)
@@ -108,92 +80,18 @@ class CartController extends Controller
 
     protected function getSchemePreview(Cart $paidCart, Product $product, $stock, int $newPaidQty, $newPaidBatchId): array
     {
-        $paidCarts = $this->paidCartQuery($paidCart)
-            ->when($paidCart->exists, function ($query) use ($paidCart) {
-                $query->where('id', '!=', $paidCart->id);
-            })
-            ->get();
-
-        $totalPaidQty = $paidCarts->sum('quantity') + $newPaidQty;
-        $reservations = [];
-        foreach ($paidCarts as $cart) {
-            if ($cart->batch_id) {
-                $reservations[(int) $cart->batch_id] = ($reservations[(int) $cart->batch_id] ?? 0) + (int) $cart->quantity;
-            }
-        }
-        if ($newPaidBatchId) {
-            $reservations[(int) $newPaidBatchId] = ($reservations[(int) $newPaidBatchId] ?? 0) + $newPaidQty;
-        }
-
-        $minQty = optional($stock)->min_qty ?? $product->min_qty ?? 1;
-        $schemePerMinQty = (int) (optional($stock)->scheme ?? 0);
-        $schemeQty = calculate_scheme_qty($totalPaidQty, $minQty, $schemePerMinQty);
-        $allocation = allocate_scheme_free_batches($stock, $schemeQty, $reservations);
-
-        return [
-            'scheme_qty' => $schemeQty,
-            'allocation' => $allocation,
-        ];
+        // Free goods come from Discount Master Schemewise offers only.
+        return \App\Services\SchemeOffers::preview($paidCart, $newPaidQty, $newPaidBatchId);
     }
 
     protected function syncSchemeCartLinesForStock(Cart $paidCart, Product $product, $stock): bool
     {
-        $this->schemeCartQuery($paidCart)->delete();
-
-        $paidCarts = $this->paidCartQuery($paidCart)->get();
-        $totalPaidQty = (int) $paidCarts->sum('quantity');
-        $minQty = optional($stock)->min_qty ?? $product->min_qty ?? 1;
-        $schemeQty = calculate_scheme_qty($totalPaidQty, $minQty, (int) (optional($stock)->scheme ?? 0));
-
-        if ($schemeQty <= 0) {
-            return true;
-        }
-
-        $reservations = [];
-        foreach ($paidCarts as $cart) {
-            if ($cart->batch_id) {
-                $reservations[(int) $cart->batch_id] = ($reservations[(int) $cart->batch_id] ?? 0) + (int) $cart->quantity;
-            }
-        }
-
-        $allocation = allocate_scheme_free_batches($stock, $schemeQty, $reservations);
-        if (!$allocation['success']) {
-            return false;
-        }
-
-        foreach ($allocation['allocations'] as $row) {
-            $identity = array_merge($this->cartOwnerIdentity($paidCart), [
-                'variation' => $paidCart->variation,
-                'id_variant' => $paidCart->id_variant,
-                'product_id' => $paidCart->product_id,
-                'batch_id' => $row['batch_id'],
-                'is_scheme' => 1,
-            ]);
-
-            $schemeCart = Cart::firstOrNew($identity);
-            $schemeCart->quantity = (int) $row['quantity'];
-            $schemeCart->owner_id = $product->user_id;
-            $schemeCart->price = 0;
-            $schemeCart->before_productandbatch_discount = 0;
-            $schemeCart->mrp_price = 0;
-            $schemeCart->sale_price = 0;
-            $schemeCart->tax = 0;
-            $schemeCart->shipping_cost = 0;
-            $schemeCart->discount = 0;
-            $schemeCart->coupon_code = '';
-            $schemeCart->coupon_applied = 0;
-            $schemeCart->status = $paidCart->status ?? 1;
-            $schemeCart->address_id = $paidCart->address_id ?? 0;
-            $schemeCart->product_referral_code = null;
-            $schemeCart->save();
-        }
-
-        return true;
+        return \App\Services\SchemeOffers::syncCart($paidCart);
     }
 
     protected function deleteSchemeCartLine(Cart $paidCart): void
     {
-        $this->schemeCartQuery($paidCart)->delete();
+        \App\Services\SchemeOffers::syncCart($paidCart);
     }
 
     protected function calculateDisplayLineTotal($product, float $unitSalePrice, int $quantity): float
@@ -229,7 +127,9 @@ class CartController extends Controller
         }
         if (count($carts) > 0) {
             $carts->toQuery()->update(['shipping_cost' => 0]);
-            $carts = $carts->fresh();
+            // Today's Discount Master prices, coupon share and free goods, not the ones saved when added.
+            \App\Services\CartPricing::refresh($carts->fresh());
+            $carts = Cart::where(auth()->check() ? ['user_id' => auth()->id()] : ['temp_user_id' => $request->session()->get('temp_user_id')])->get();
         }
 
         return view('frontend.view_cart', compact('carts'));
@@ -701,74 +601,25 @@ class CartController extends Controller
         }
 
         $coupon_applied = $carts->toQuery()->where('coupon_applied', 1)->first();
-        if($coupon_applied != null){
-            $owner_id = $coupon_applied->owner_id;
-            $coupon_code = $coupon_applied->coupon_code;
-            $user_carts = $carts->toQuery()->where('owner_id', $owner_id)->get();
-            $user_carts->toQuery()->update(
-                [
-                    'discount' => 0.00,
-                    'coupon_code' => null,
-                    'coupon_applied' => 0
-                ]
-            );
+        $coupon_code = optional($coupon_applied)->coupon_code;
+        if ($coupon_applied != null) {
+            $carts->toQuery()->update(['discount' => 0.00, 'coupon_code' => null, 'coupon_applied' => 0]);
         }
 
         $carts->toQuery()->update(['status' => 0]);
         if($cart_ids != null){
-            if($coupon_applied != null){
-                $active_user_carts = $user_carts->toQuery()->whereIn($cartIdColumn, $cart_ids)->where('is_scheme', 0)->get();
-                if (count($active_user_carts) > 0) {
-                    $coupon = Coupon::where('code', $coupon_code)->first();
-                    if (!$coupon) {
-                        \App\Services\BillOffers::applyCouponToCart($coupon_code, $active_user_carts);
-                        $active_user_carts = collect();
-                    }
-                    $userCoupon = ($coupon && $coupon->type === 'welcome_base' && auth()->user())
-                        ? auth()->user()->userCoupon
-                        : null;
-                    $couponResult = $coupon
-                        ? coupon_cart_discount_allocations($coupon, $active_user_carts, json_decode($coupon->details), $userCoupon)
-                        : ['discount' => 0, 'allocations' => []];
-
-                    foreach ($active_user_carts as $activeCart) {
-                        $lineDiscount = $couponResult['allocations'][(int) $activeCart->id] ?? 0;
-                        if ($lineDiscount <= 0) {
-                            continue;
-                        }
-
-                        $activeCart->discount = $lineDiscount;
-                        $activeCart->coupon_code = $coupon_code;
-                        $activeCart->coupon_applied = 1;
-                        $activeCart->save();
-                    }
-                }
-            }
-
             $carts->toQuery()->whereIn($cartIdColumn, $cart_ids)->where('is_scheme', 0)->update(['status' => 1]);
             $carts->toQuery()->where('is_scheme', 1)->update(['status' => 0]);
             $activePaidCarts = $carts->whereIn($cartIdColumn, $cart_ids)->where('is_scheme', 0);
-            foreach ($activePaidCarts as $paidCart) {
-                $schemeQuery = $carts->toQuery()
-                    ->where('product_id', $paidCart->product_id)
-                    ->where('is_scheme', 1);
-
-                if ($paidCart->id_variant) {
-                    $schemeQuery->where('id_variant', $paidCart->id_variant);
-                } else {
-                    $schemeQuery->where('variation', $paidCart->variation);
-                }
-
-                if ($paidCart->user_id) {
-                    $schemeQuery->where('user_id', $paidCart->user_id);
-                } else {
-                    $schemeQuery->where('temp_user_id', $paidCart->temp_user_id);
-                }
-
-                $schemeQuery->update(['status' => 1]);
+            if ($activePaidCarts->first()) {
+                \App\Services\SchemeOffers::syncCart($activePaidCarts->first());
+            }
+            if ($coupon_code) {
+                // The Discount Master coupon is shared over the lines now ticked.
+                \App\Services\BillOffers::applyCouponToCart($coupon_code, $carts->toQuery()->whereIn($cartIdColumn, $cart_ids)->where('is_scheme', 0)->get());
             }
         }
-        $carts = $carts->fresh();
+        $carts = Cart::where(auth()->check() ? ['user_id' => auth()->id()] : ['temp_user_id' => $request->session()->get('temp_user_id')])->get();
 
         return view('frontend.partials.cart.cart_details', compact('carts'))->render();
     }

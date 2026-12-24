@@ -382,7 +382,7 @@ class Search2Controller extends Controller
             'oldest'     => $products->orderBy('created_at', 'asc'),
             'price-asc'  => $products->orderBy('unit_price', 'asc'),
             'price-desc' => $products->orderBy('unit_price', 'desc'),
-            'discount-desc' => $products->orderByRaw("CASE WHEN discount_start_date IS NOT NULL AND discount_end_date IS NOT NULL AND discount_start_date <= " . time() . " AND discount_end_date >= " . time() . " THEN CASE WHEN discount_type = 'percent' THEN discount ELSE (discount / unit_price * 100) END ELSE 0 END DESC")->orderBy('id', 'desc'),
+            'discount-desc' => $this->orderByDiscountMasterOffer($products),
             // 'discount-desc' => $this->applyDiscountSort($products),
             default      => $products->orderBy('id', 'desc'),
         };
@@ -705,6 +705,15 @@ class Search2Controller extends Controller
                 'brand_id',
                 'drug_name',
                 'role_label',
+                // Needed to price the suggestion like the product page (sizes, lots, Discount Master scope).
+                'variant_product',
+                'auction_product',
+                'wholesale_product',
+                'digital',
+                'min_qty',
+                'category_id',
+                'group_id',
+                'user_id',
             ])
             ->with([
                 'brand',
@@ -902,4 +911,26 @@ class Search2Controller extends Controller
 
 
 
+
+    /** "Discount % (High to Low)": products with the biggest Discount Master offer first. */
+    private function orderByDiscountMasterOffer($products)
+    {
+        $percents = \App\Services\MasterPricing::percentByProduct();
+        $everyProduct = (float) ($percents['*'] ?? 0);
+        unset($percents['*']);
+        $percents = array_slice($percents, 0, 2000, true);
+
+        if ($percents === []) {
+            return $products->orderBy('id', 'desc');
+        }
+        $case = 'CASE products.id';
+        $bindings = [];
+        foreach ($percents as $productId => $percent) {
+            $case .= ' WHEN ? THEN ?';
+            array_push($bindings, (int) $productId, max((float) $percent, $everyProduct));
+        }
+        $bindings[] = $everyProduct;
+
+        return $products->orderByRaw($case . ' ELSE ? END DESC', $bindings)->orderBy('id', 'desc');
+    }
 }

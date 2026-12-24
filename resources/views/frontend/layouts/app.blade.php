@@ -1031,9 +1031,10 @@
                 return;
             }
 
-            if (schemePerMinQty > 0) {
+            // Free quantity from the Discount Master scheme for the quantity and lot chosen.
+            if (freeQty > 0) {
                 $row.show();
-                $value.text(freeQty + ' (' + schemePerMinQty + ' free per ' + safeMinQty + ')');
+                $value.text(freeQty);
             } else {
                 $row.hide();
                 $value.text('0');

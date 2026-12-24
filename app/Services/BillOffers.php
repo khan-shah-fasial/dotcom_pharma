@@ -8,9 +8,10 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Discount Master offers on the whole bill: Amountwise (automatic) and Couponwise (by code).
- * Both are worked out on the goods value after product and batch discounts, before tax, and add up.
- * The customer is the one being priced (MasterPricing::pricingUser).
+ * Discount Master offers on the whole bill: Amountwise (automatic), Couponwise (by code) and
+ * Pointwise (points earned, paid into the wallet once the order is paid).
+ * All are worked out on the goods value after product and batch discounts, before tax; the two
+ * discounts add up. The customer is the one being priced (MasterPricing::pricingUser).
  */
 class BillOffers
 {
@@ -20,6 +21,30 @@ class BillOffers
         return round((float) self::paid($lines)
             ->groupBy(fn ($line) => (int) ($line['owner_id'] ?? 0)) // one order and invoice per seller
             ->sum(fn ($bill) => self::rows('amount_wise')->max(fn ($row) => self::discountOn($row, $bill)) ?? 0), 3);
+    }
+
+    /** The most points a Pointwise offer gives on this bill. 1 point is 1 rupee in the wallet. */
+    public static function points($lines): float
+    {
+        return round((float) self::paid($lines)
+            ->groupBy(fn ($line) => (int) ($line['owner_id'] ?? 0))
+            ->sum(fn ($bill) => self::rows('pointwise')->max(fn ($row) => self::discountOn($row, $bill, false)) ?? 0), 3);
+    }
+
+    /** Running coupons this customer may use, for the Coupons page and the coupon box. */
+    public static function coupons(): Collection
+    {
+        return self::rows('couponwise')->filter(fn ($row) => trim((string) $row->coupon_code) !== '')->values();
+    }
+
+    /** Lowest bill value a bill offer starts at, and its value as text ("5%" or a rupee amount), per slab. */
+    public static function describe(DiscountMaster $row): array
+    {
+        return array_map(fn ($slab) => [
+            'from' => $slab['from'],
+            'to' => $slab['to'],
+            'value' => $slab['percent'] !== null ? ($slab['percent'] + 0) . '%' : single_price($slab['amount']),
+        ], self::slabs($row));
     }
 
     /** The running Couponwise offer with this code that this customer may use. */
@@ -58,17 +83,10 @@ class BillOffers
 
     private static function rows(string $type): Collection
     {
-        if (!Schema::hasTable('discount_masters')) {
-            return collect();
-        }
-        $today = now()->toDateString();
         $user = MasterPricing::pricingUser();
         $role = getCurrentUserRole() ?: 'customer';
 
-        return DiscountMaster::query()->where('status', 1)->where('discount_type', $type)
-            ->where(fn ($q) => $q->whereNull('from_date')->orWhereDate('from_date', '<=', $today))
-            ->where(fn ($q) => $q->whereNull('to_date')->orWhereDate('to_date', '>=', $today))
-            ->orderByDesc('id')->get()
+        return MasterPricing::activeRows([$type], true)
             ->filter(function ($row) use ($user, $role) {
                 $scopeRole = trim((string) ($row->sheetPayload()['scope_role'] ?? ''));
 
@@ -97,7 +115,8 @@ class BillOffers
         })->values();
     }
 
-    private static function discountOn(DiscountMaster $row, Collection $lines): float
+    /** $capped: a rupee discount cannot be more than the goods; points are not capped. */
+    private static function discountOn(DiscountMaster $row, Collection $lines, bool $capped = true): float
     {
         $total = (float) self::covered($row, $lines)->sum(fn ($line) => cart_coupon_line_value($line));
         $best = 0.0;
@@ -105,7 +124,9 @@ class BillOffers
             if ($total <= 0 || $total < $slab['from'] || ($slab['to'] > 0 && $total > $slab['to'])) {
                 continue;
             }
-            $best = max($best, $slab['percent'] !== null ? $total * min(100, $slab['percent']) / 100 : min($total, $slab['amount']));
+            $best = max($best, $slab['percent'] !== null
+                ? $total * min(100, $slab['percent']) / 100
+                : ($capped ? min($total, $slab['amount']) : $slab['amount']));
         }
 
         return $best;

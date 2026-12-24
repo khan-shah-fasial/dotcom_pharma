@@ -23,6 +23,24 @@
                         </div>
                     @endif
                 @endif
+                @php
+                    // Free goods of a different product (Discount Master scheme with its own "Scheme Product").
+                    // Free goods of a product already in the cart show under that product as "Scheme Free".
+                    $otherFreeLines = collect($carts)->filter(fn ($row) => (bool) ($row->is_scheme ?? false)
+                        && !$paid_carts->contains(fn ($paid) => (int) $paid->product_id === (int) $row->product_id && (string) ($paid->variation ?? '') === (string) ($row->variation ?? '')));
+                @endphp
+                @if ($otherFreeLines->isNotEmpty())
+                    <div class="alert alert-success rounded-0 fs-14" id="cart-scheme-free-goods">
+                        <strong>{{ translate('Free with this order') }}:</strong>
+                        @foreach ($otherFreeLines->groupBy(fn ($row) => $row->product_id . '|' . $row->variation) as $freeLines)
+                            @php $freeProduct = get_single_product($freeLines->first()->product_id); @endphp
+                            <span class="d-block">
+                                {{ (int) $freeLines->sum('quantity') }} x {{ $freeProduct ? $freeProduct->getTranslation('name') : '' }}
+                                @if ($freeLines->first()->variation) ({{ $freeLines->first()->variation }}) @endif
+                            </span>
+                        @endforeach
+                    </div>
+                @endif
                 <div class="bg-white p-3 p-lg-4 text-left">
                     <div class="mb-4">
                         <div class="form-group mb-2 border-bottom">
