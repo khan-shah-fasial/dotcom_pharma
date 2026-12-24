@@ -48,12 +48,21 @@ class CartPricing
                 continue;
             }
 
+            $savedSale = (float) $cart->sale_price;
+            $savedBefore = (float) $cart->before_productandbatch_discount;
             $cart->price = (float) $resolved['price'];
             $cart->before_productandbatch_discount = $before;
             $cart->sale_price = $sale;
             $cart->tax = CartUtility::tax_calculation($product, $sale);
             $cart->save();
-            $changed = true;
+
+            // "Changed" means what the cart holds is different now. A database whose cart columns keep
+            // fewer decimals than the rate stores the same rounded figure again; calling that a change
+            // would send the customer back from checkout every time (seen on live, 2026-12-24).
+            $cart->refresh();
+            if (abs((float) $cart->sale_price - $savedSale) >= 0.0005 || abs((float) $cart->before_productandbatch_discount - $savedBefore) >= 0.0005) {
+                $changed = true;
+            }
         }
 
         // The coupon is shared out by line value, so it follows the rates. A code that is not a

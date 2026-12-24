@@ -281,6 +281,45 @@ class DiscountMasterOnlyTest extends TestCase
         $this->assertSame((int) $offer->id, (int) $line->discount_master_id);
     }
 
+    public function test_a_database_that_keeps_two_decimals_in_the_cart_does_not_send_checkout_round_in_circles(): void
+    {
+        // An offer that leaves a rate with a third decimal, so 2-decimal storage has to round it.
+        foreach ([7, 3, 13, 11] as $percent) {
+            DB::table('discount_masters')->update(['status' => 0]);
+            $this->offer('productwise', ['roles' => [['role_key' => '', 'slabs' => [['qty' => 1, 'value_type' => 'percent', 'percent' => $percent]]]]],
+                ['product_id' => self::PRODUCT, 'product_stock_id' => self::STOCK]);
+            $rate = $this->rate()['sale_price'];
+            if (abs(round($rate, 3) - round($rate, 2)) >= 0.001) {
+                break;
+            }
+        }
+        $this->assertGreaterThanOrEqual(0.001, abs(round($rate, 3) - round($rate, 2)), 'No sample rate with a third decimal.');
+        $this->actingAs(User::find(self::CUSTOMER));
+        $cart = $this->cartLine(round($rate, 2));
+
+        // Stand in for a server whose cart columns are still 2-decimal (cart_three_decimals.sql not run).
+        Cart::saving(function (Cart $line) {
+            foreach (['price', 'before_productandbatch_discount', 'sale_price', 'tax'] as $column) {
+                $line->{$column} = round((float) $line->{$column}, 2);
+            }
+        });
+        try {
+            $carts = fn () => Cart::where('user_id', self::CUSTOMER)->get();
+            CartPricing::refresh($carts(), false, false); // settles the line on the rounded figures
+            $this->assertFalse(CartPricing::refresh($carts(), false, false), 'The stored rate did not move, so nothing changed.');
+            $this->assertFalse(CartPricing::refresh($carts(), false, false));
+            $this->assertEqualsWithDelta(round($rate, 2), (float) $cart->fresh()->sale_price, 0.0001);
+
+            // A real change is still noticed on such a database.
+            DB::table('discount_masters')->update(['status' => 0]);
+            MasterPricing::bumpVersion();
+            $this->assertTrue(CartPricing::refresh($carts(), false, false));
+            $this->assertFalse(CartPricing::refresh($carts(), false, false));
+        } finally {
+            Cart::getEventDispatcher()->forget('eloquent.saving: ' . Cart::class);
+        }
+    }
+
     public function test_cards_and_sorting_show_the_offer_and_no_crossed_out_price_without_one(): void
     {
         $this->actingAs(User::find(self::CUSTOMER));
