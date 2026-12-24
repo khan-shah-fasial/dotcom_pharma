@@ -2634,7 +2634,8 @@ function getShippingCost($carts, $index, $shipping_info = '', $carrier = '')
 
             // For carrier wise shipping
             if ($shipping_type == 'carrier_wise_shipping') {
-                $admin_product_total_weight += ($item_product->weight * $cart_item['quantity']);
+                // Weight comes from the Weight And Dimension Master, not the old weight box on the product.
+                $admin_product_total_weight += \App\Support\ShipmentPackage::lineWeightKg($item_product, $cart_item['variation'] ?? '', (int) $cart_item['quantity']);
                 $admin_product_total_price += (cart_product_price($cart_item, $item_product, false, false) * $cart_item['quantity']);
             }
         } else {
@@ -2656,7 +2657,7 @@ function getShippingCost($carts, $index, $shipping_info = '', $carrier = '')
 
             // For carrier wise shipping
             if ($shipping_type == 'carrier_wise_shipping') {
-                $weight += ($item_product->weight * $cart_item['quantity']);
+                $weight += \App\Support\ShipmentPackage::lineWeightKg($item_product, $cart_item['variation'] ?? '', (int) $cart_item['quantity']);
                 $seller_product_total_weight[$item_product->user_id] = $weight;
 
                 $price += (cart_product_price($cart_item, $item_product, false, false) * $cart_item['quantity']);

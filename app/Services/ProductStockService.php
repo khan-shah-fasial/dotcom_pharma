@@ -16,6 +16,16 @@ use Illuminate\Support\Facades\Log;
 
 class ProductStockService
 {
+    /**
+     * Weight, size, pack and minimum order quantity belong to the Weight And Dimension Master
+     * (ProductDimensionsController). The product form shows them, view only, and never saves them.
+     */
+    public const DIMENSION_MASTER_FIELDS = [
+        'length', 'width', 'height', 'weight', 'count', 'min_qty', 'qty_per_piece',
+        'qty_per_buffer_box', 'total_qty_per_case', 'weight_buffer_box', 'weight_case',
+        'buffer_length', 'buffer_width', 'buffer_height', 'case_length', 'case_width', 'case_height',
+    ];
+
     protected function normalizeStockScheme($value): int
     {
         $scheme = $this->normalizeBatchScheme($value);
@@ -150,7 +160,8 @@ class ProductStockService
 
     public function store(array $data, $product)
     {
-        $collection = collect($data);
+        // Never taken from the product form: see DIMENSION_MASTER_FIELDS.
+        $collection = collect($data)->except(self::DIMENSION_MASTER_FIELDS);
 
         $options = ProductUtility::get_attribute_options($collection);
         
@@ -177,25 +188,8 @@ class ProductStockService
                 // $product_stock->role_price = generateRoleBasedPrices(request()['price_' . str_replace('.', '_', $str)]); //price by role
 
                 // $product_stock->dimension = request()->get('dimension_' . str_replace('.', '_', $str), null);
-                $product_stock->length = request()->get('length_' . str_replace('.', '_', $str), null);
-                $product_stock->width = request()->get('width_' . str_replace('.', '_', $str), null);
-                $product_stock->height = request()->get('height_' . str_replace('.', '_', $str), null);
 
-                $product_stock->weight = request()->get('weight_' . str_replace('.', '_', $str), null);
-                $product_stock->count = request()->get('count_' . str_replace('.', '_', $str), null);
-                $product_stock->min_qty = request()->get('min_qty_' . str_replace('.', '_', $str), 1);
                 $product_stock->scheme = $this->normalizeStockScheme(request()->get('scheme_' . str_replace('.', '_', $str), 0));
-                $product_stock->qty_per_piece = request()->get('qty_per_piece_' . str_replace('.', '_', $str), null);
-                $product_stock->qty_per_buffer_box = request()->get('qty_per_buffer_box_' . str_replace('.', '_', $str), null);
-                $product_stock->total_qty_per_case = request()->get('total_qty_per_case_' . str_replace('.', '_', $str), null);
-                $product_stock->weight_buffer_box = request()->get('weight_buffer_box_' . str_replace('.', '_', $str), null);
-                $product_stock->weight_case = request()->get('weight_case_' . str_replace('.', '_', $str), null);
-                $product_stock->buffer_length = request()->get('buffer_length_' . str_replace('.', '_', $str), null);
-                $product_stock->buffer_width = request()->get('buffer_width_' . str_replace('.', '_', $str), null);
-                $product_stock->buffer_height = request()->get('buffer_height_' . str_replace('.', '_', $str), null);
-                $product_stock->case_length = request()->get('case_length_' . str_replace('.', '_', $str), null);
-                $product_stock->case_width = request()->get('case_width_' . str_replace('.', '_', $str), null);
-                $product_stock->case_height = request()->get('case_height_' . str_replace('.', '_', $str), null);
 
                 $product_stock->sku = $product_stock->is_hidden
                     ? '-'
@@ -214,26 +208,9 @@ class ProductStockService
 
             $mrp_price = $collection['mrp_price'] ?? null;
             // $dimension = $collection['dimension'] ?? null;
-            $length = $collection['length'] ?? null;
-            $width = $collection['width'] ?? null;
-            $height = $collection['height'] ?? null;
 
-            $weight = $collection['weight'] ?? null;
-            $count = $collection['count'] ?? null;
-            $min_qty = $collection['min_qty'] ?? 1;
             $scheme = $this->normalizeStockScheme($collection['scheme'] ?? 0);
             $product_exp_date = $this->normalizeBatchMonthYearDate($collection['product_exp_date'] ?? null, true);
-            $qty_per_piece = $collection['qty_per_piece'] ?? null;
-            $qty_per_buffer_box = $collection['qty_per_buffer_box'] ?? null;
-            $total_qty_per_case = $collection['total_qty_per_case'] ?? null;
-            $weight_buffer_box = $collection['weight_buffer_box'] ?? null;
-            $weight_case = $collection['weight_case'] ?? null;
-            $buffer_length = $collection['buffer_length'] ?? null;
-            $buffer_width = $collection['buffer_width'] ?? null;
-            $buffer_height = $collection['buffer_height'] ?? null;
-            $case_length = $collection['case_length'] ?? null;
-            $case_width = $collection['case_width'] ?? null;
-            $case_height = $collection['case_height'] ?? null;
 
             unset($collection['current_stock']);
             unset($collection['dimension']);
@@ -249,24 +226,8 @@ class ProductStockService
                 'qty',
                 'price',
                 'mrp_price',
-                'length',
-                'width',
-                'height',
-                'weight',
-                'count',
-                'min_qty',
                 'scheme',
                 'product_exp_date',
-                'qty_per_piece',
-                'qty_per_buffer_box',
-                'total_qty_per_case',
-                'weight_buffer_box',
-                'weight_case',
-                'buffer_length',
-                'buffer_width',
-                'buffer_height',
-                'case_length',
-                'case_width',
                 'case_height'
             ))->toArray();
 
@@ -313,7 +274,8 @@ class ProductStockService
 
     public function update(array $data, $product)
     {
-        $collection = collect($data);
+        // Never taken from the product form: see DIMENSION_MASTER_FIELDS.
+        $collection = collect($data)->except(self::DIMENSION_MASTER_FIELDS);
 
         $options = ProductUtility::get_attribute_options($collection);
         
@@ -367,25 +329,8 @@ class ProductStockService
                 // $productStock->price = request()['price_' . str_replace('.', '_', $str)];
                 // $productStock->role_price = generateRoleBasedPrices(request()['price_' . str_replace('.', '_', $str)]);
 
-                $productStock->length = request()->get('length_' . str_replace('.', '_', $str), null);
-                $productStock->width = request()->get('width_' . str_replace('.', '_', $str), null);
-                $productStock->height = request()->get('height_' . str_replace('.', '_', $str), null);
 
-                $productStock->weight = request()->get('weight_' . str_replace('.', '_', $str), null);
-                $productStock->count = request()->get('count_' . str_replace('.', '_', $str), null);
-                $productStock->min_qty = request()->get('min_qty_' . str_replace('.', '_', $str), 1);
                 $productStock->scheme = $this->normalizeStockScheme(request()->get('scheme_' . str_replace('.', '_', $str), $productStock->scheme ?? 0));
-                $productStock->qty_per_piece = request()->get('qty_per_piece_' . str_replace('.', '_', $str), null);
-                $productStock->qty_per_buffer_box = request()->get('qty_per_buffer_box_' . str_replace('.', '_', $str), null);
-                $productStock->total_qty_per_case = request()->get('total_qty_per_case_' . str_replace('.', '_', $str), null);
-                $productStock->weight_buffer_box = request()->get('weight_buffer_box_' . str_replace('.', '_', $str), null);
-                $productStock->weight_case = request()->get('weight_case_' . str_replace('.', '_', $str), null);
-                $productStock->buffer_length = request()->get('buffer_length_' . str_replace('.', '_', $str), null);
-                $productStock->buffer_width = request()->get('buffer_width_' . str_replace('.', '_', $str), null);
-                $productStock->buffer_height = request()->get('buffer_height_' . str_replace('.', '_', $str), null);
-                $productStock->case_length = request()->get('case_length_' . str_replace('.', '_', $str), null);
-                $productStock->case_width = request()->get('case_width_' . str_replace('.', '_', $str), null);
-                $productStock->case_height = request()->get('case_height_' . str_replace('.', '_', $str), null);
 
                 $postedSku = request()->input('sku_' . $variantInputKey);
                 if ($productStock->is_hidden) {
@@ -430,25 +375,8 @@ class ProductStockService
             // $qty = $collection['current_stock'];
             $price = $collection['unit_price'];
             $mrp_price = $collection['mrp_price'] ?? null;
-            $length = $collection['length'] ?? null;
-            $width = $collection['width'] ?? null;
-            $height = $collection['height'] ?? null;
-            $weight = $collection['weight'] ?? null;
-            $count = $collection['count'] ?? null;
-            $min_qty = $collection['min_qty'] ?? 1;
             $schemeInput = $collection['scheme'] ?? null;
             $product_exp_date = $this->normalizeBatchMonthYearDate($collection['product_exp_date'] ?? null, true);
-            $qty_per_piece = $collection['qty_per_piece'] ?? null;
-            $qty_per_buffer_box = $collection['qty_per_buffer_box'] ?? null;
-            $total_qty_per_case = $collection['total_qty_per_case'] ?? null;
-            $weight_buffer_box = $collection['weight_buffer_box'] ?? null;
-            $weight_case = $collection['weight_case'] ?? null;
-            $buffer_length = $collection['buffer_length'] ?? null;
-            $buffer_width = $collection['buffer_width'] ?? null;
-            $buffer_height = $collection['buffer_height'] ?? null;
-            $case_length = $collection['case_length'] ?? null;
-            $case_width = $collection['case_width'] ?? null;
-            $case_height = $collection['case_height'] ?? null;
 
             unset($collection['current_stock']);
             // unset($collection['dimension']);
@@ -483,25 +411,8 @@ class ProductStockService
             $productStock->qty = $qty;
             $productStock->price = $price;
             $productStock->mrp_price = $mrp_price;
-            $productStock->length = $length;
-            $productStock->width = $width;
-            $productStock->height = $height;
-            $productStock->weight = $weight;
-            $productStock->count = $count;
-            $productStock->min_qty = $min_qty;
             $productStock->scheme = $this->normalizeStockScheme($schemeInput ?? ($productStock->scheme ?? 0));
             $productStock->product_exp_date = $product_exp_date;
-            $productStock->qty_per_piece = $qty_per_piece;
-            $productStock->qty_per_buffer_box = $qty_per_buffer_box;
-            $productStock->total_qty_per_case = $total_qty_per_case;
-            $productStock->weight_buffer_box = $weight_buffer_box;
-            $productStock->weight_case = $weight_case;
-            $productStock->buffer_length = $buffer_length;
-            $productStock->buffer_width = $buffer_width;
-            $productStock->buffer_height = $buffer_height;
-            $productStock->case_length = $case_length;
-            $productStock->case_width = $case_width;
-            $productStock->case_height = $case_height;
 
             $productStock->save();
 

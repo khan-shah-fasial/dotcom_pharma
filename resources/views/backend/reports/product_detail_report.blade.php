@@ -467,7 +467,7 @@
                                 </td>
                                 <td class="sheet-lines packaging-compact">
                                     <span>{{ $stock?->qty_per_piece ?? '-' }}</span>
-                                    <span>{{ $stock?->weight ?? $product?->product_weight_vol ?? '-' }}</span>
+                                    <span>{{ $stock?->weight ?? '-' }}</span>
                                     <span class="wrap-line">{{ $dimensions($stock?->length, $stock?->width, $stock?->height) }}</span>
                                 </td>
                                 <td class="sheet-lines">

@@ -765,35 +765,18 @@
     $printedTaxable = $taxableTotal + $packForwarding + $insuranceCharges + $otherCharges - $amountwiseDiscount - $couponDiscountTotal - $additionalDiscountTotal;
     $grandTotal = $printedTaxable + $taxTotal + $crDbAdjustment;
 
-    $netWeightKg = 0.0;
-    $volumeCbm = 0.0;
-    $hasPieceWeight = false;
-    $hasPieceVolume = false;
-    foreach ($order->orderDetails ?? [] as $detail) {
-        $product = $detail->product;
-        $qty = (int) ($detail->quantity ?? 0);
-        if (!$product || $qty < 1) {
-            continue;
-        }
-        $stock = $product->stocks?->where('variant', $detail->variation)->first() ?? $product->stocks?->first();
-        $grams = (float) ($stock->weight ?? $product->weight ?? 0);
-        if ($grams > 0) {
-            $netWeightKg += ($grams * $qty) / 1000;
-            $hasPieceWeight = true;
-        }
-        $length = (float) ($stock->length ?? $product->length ?? 0);
-        $width = (float) ($stock->width ?? $product->width ?? 0);
-        $height = (float) ($stock->height ?? $product->height ?? 0);
-        if ($length > 0 && $width > 0 && $height > 0) {
-            $volumeCbm += ($length * $width * $height * $qty) / 1000000;
-            $hasPieceVolume = true;
-        }
-    }
-    if (!$hasPieceWeight) {
-        $netWeightKg = $order->net_weight_kg;
-    }
-    if (!$hasPieceVolume) {
-        $volumeCbm = $order->total_volume_cbm;
+    // Net weight and volume are saved on the order when it is placed (from the Weight And Dimension
+    // Master, or what staff typed), so an issued invoice does not change when the master is edited.
+    // Orders placed before that have none saved and read the master as it is now.
+    $netWeightKg = $order->net_weight_kg;
+    $volumeCbm = $order->total_volume_cbm;
+    if ($netWeightKg === null || $volumeCbm === null) {
+        $masterTotals = \App\Support\ShipmentPackage::netTotals(collect($order->orderDetails ?? [])->map(fn ($detail) => [
+            \App\Support\ShipmentPackage::stockFor($detail->product, $detail->variation),
+            (int) ($detail->quantity ?? 0),
+        ]));
+        $netWeightKg ??= $masterTotals['net_weight_kg'];
+        $volumeCbm ??= $masterTotals['volume_cbm'];
     }
     if (($volumeCbm === null || $volumeCbm === '') && (float) ($order->length_cm ?? 0) > 0 && (float) ($order->width_cm ?? 0) > 0 && (float) ($order->height_cm ?? 0) > 0) {
         $volumeCbm = ((float) $order->length_cm * (float) $order->width_cm * (float) $order->height_cm) / 1000000;

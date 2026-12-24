@@ -575,7 +575,7 @@
                                     : null;
                                 $rowNumber = $key + 1 + ($reportRows->currentPage() - 1) * $reportRows->perPage();
                                 $variant = trim((string) $stock?->variant);
-                                $pieceWeight = $stock?->weight ?? $product?->product_weight_vol ?? $product?->weight;
+                                $pieceWeight = $stock?->weight; // Weight And Dimension Master only
                                 $gpValues = collect(['pts', 'ptr', 'ptd', 'gov', 'expo', 'customer'])
                                     ->map(function ($role) use ($roleValue, $customerPrice, $mrpPrice, $gpPercent) {
                                         $rate = $role === 'customer' ? ($roleValue('customer') ?? $customerPrice) : $roleValue($role);

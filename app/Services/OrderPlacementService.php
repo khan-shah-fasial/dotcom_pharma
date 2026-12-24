@@ -258,6 +258,7 @@ class OrderPlacementService
                 $sellerOptions = array_merge($options, ['seller_order_index' => $sellerOrderIndex++]);
                 $order = $this->createSellerOrder($combinedOrder, $customer, $request, $sellerOptions, $shippingAddress, $billingAddress);
                 $this->writeOrderDetails($order, collect($sellerProduct), $customer, $sellerOptions);
+                $this->saveMasterWeightAndVolume($order);
 
                 $combinedOrder->grand_total += $order->grand_total;
                 $combinedOrder->save();
@@ -734,6 +735,26 @@ class OrderPlacementService
         if (!empty($affectedProductIds)) {
             dispatch_low_stock_admin_notifications($affectedProductIds);
         }
+    }
+
+    /**
+     * Net weight and volume from the Weight And Dimension Master, saved on the order so its invoice
+     * keeps them. A figure staff typed on Add Order is left as it is.
+     */
+    protected function saveMasterWeightAndVolume(Order $order): void
+    {
+        $details = $order->orderDetails()->with('product.stocks.dimensionSheet')->get();
+        $totals = \App\Support\ShipmentPackage::netTotals($details->map(fn ($detail) => [
+            \App\Support\ShipmentPackage::stockFor($detail->product, $detail->variation),
+            (int) $detail->quantity,
+        ]));
+        if ($order->net_weight_kg === null) {
+            $order->net_weight_kg = $totals['net_weight_kg'];
+        }
+        if ($order->total_volume_cbm === null) {
+            $order->total_volume_cbm = $totals['volume_cbm'];
+        }
+        $order->save();
     }
 
     protected function writeSchemeDetail(Order $order, OrderDetail $paidDetail, Product $product, $productVariation, $cartItem, array $allocation, array $options): void

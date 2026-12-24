@@ -65,7 +65,7 @@ Mark each box ✅ pass / ❌ fail and add a short note.
 - ⏳ UI Every product variant (`product_stocks`) is listed, filtered by category/brand
 - ⏳ UI Piece gross / outer net / buffer per case saved to `product_stock_dimensions`
 - ⏳ UI "Same As" copy works between variants
-- ⚠️ Weight feeds shipping charge (carrier weight ranges) at checkout — F18: storefront carrier charge ignores the master (dormant, flat rate)
+- 🔧 2026-12-24: the storefront carrier charge now reads the master (`ShipmentPackage::lineWeightKg`). Was: ⚠️ Weight feeds shipping charge (carrier weight ranges) at checkout — F18: storefront carrier charge ignores the master (dormant, flat rate)
 - ✅ Weight feeds courier booking (Delhivery / Bluedart / DHL) and e-way bill — F18 courier packages use the master; ⚠️ F17 coverage
 - ⏳ UI New variant added to a product → appears in Dimension master
 

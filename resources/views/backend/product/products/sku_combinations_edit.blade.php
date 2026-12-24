@@ -200,12 +200,13 @@
                                                 <input
                                                     type="number"
                                                     lang="en"
-                                                    name="min_qty_{{ $str }}"
+                                                    data-dimension-master="min_qty"
+                                                    readonly
+                                                    tabindex="-1"
                                                     value="{{ request('min_qty_'.$str, $stock && $stock->min_qty ? $stock->min_qty : 1) }}"
                                                     min="1"
                                                     step="1"
-                                                    class="form-control"
-                                                    required
+                                                    class="form-control bg-light"
                                                 >
                                             </div>
                                             <div class="col-sm-6 col-lg-4 mb-3">
@@ -225,11 +226,12 @@
                                                 <label class="form-label mb-1">{{ translate('Package Count') }}</label>
                                                 <input
                                                     type="text"
-                                                    name="count_{{ $str }}"
+                                                    data-dimension-master="count"
+                                                    readonly
+                                                    tabindex="-1"
                                                     value="{{ request('count_'.$str, $stock->count ?? '') }}"
-                                                    class="form-control"
+                                                    class="form-control bg-light"
                                                     placeholder="{{ translate('Package Count') }}"
-                                                    required
                                                 >
                                             </div>
 
@@ -261,6 +263,13 @@
 
                             </div>
 
+                            {{-- Weight, size, pack and minimum order quantity belong to the Weight And Dimension Master: shown here, view only. --}}
+                            <div class="alert alert-info py-2 mt-3 mb-0 dimension-master-note">
+                                {{ translate('Minimum order quantity, package count, weights and sizes are set in Weight And Dimension Master. They are shown here, view only.') }}
+                                @can('show_all_products')
+                                    <a href="{{ route('products.dimensions', array_filter(['sku' => $stock->sku ?? null])) }}" class="alert-link" target="_blank">{{ translate('Open Weight And Dimension Master') }}</a>
+                                @endcan
+                            </div>
                             <div class="row gutters-10 mt-3">
                                 <div class="col-lg-4">
                                     <div class="border rounded p-2 h-100">
@@ -272,9 +281,11 @@
                                                 <label class="form-label mb-1">{{ translate('Qty per Piece') }}</label>
                                                 <input
                                                     type="number"
-                                                    name="qty_per_piece_{{ $str }}"
+                                                    data-dimension-master="qty_per_piece"
+                                                    readonly
+                                                    tabindex="-1"
                                                     value="{{ request('qty_per_piece_'.$str, $stock->qty_per_piece ?? '') }}"
-                                                    class="form-control"
+                                                    class="form-control bg-light"
                                                     placeholder="{{ translate('Enter qty per piece (usually 1)') }}"
                                                     step="1"
                                                     min="0"
@@ -285,13 +296,14 @@
                                                     class="form-label mb-1">{{ translate('Weight Of Each Piece') }}(gm)</label>
                                                 <input
                                                     type="number"
-                                                    name="weight_{{ $str }}"
+                                                    data-dimension-master="weight"
+                                                    readonly
+                                                    tabindex="-1"
                                                     value="{{ request('weight_'.$str, $stock->weight ?? '') }}"
-                                                    class="form-control"
+                                                    class="form-control bg-light"
                                                     placeholder="{{ translate('Weight per piece') }}"
                                                     step="0.001"
                                                     min="0"
-                                                    required
                                                 >
                                             </div>
                                             <div class="col-4 mb-3">
@@ -300,13 +312,14 @@
                                                 <input
                                                     type="number"
                                                     lang="en"
-                                                    name="length_{{ $str }}"
+                                                    data-dimension-master="length"
+                                                    readonly
+                                                    tabindex="-1"
                                                     value="{{ request('length_'.$str, $stock->length ?? '') }}"
-                                                    class="form-control"
+                                                    class="form-control bg-light"
                                                     placeholder="{{ translate('Length (cm)') }}"
                                                     step="0.01"
                                                     min="0"
-                                                    required
                                                 >
                                             </div>
                                             <div class="col-4 mb-3">
@@ -315,13 +328,14 @@
                                                 <input
                                                     type="number"
                                                     lang="en"
-                                                    name="width_{{ $str }}"
+                                                    data-dimension-master="width"
+                                                    readonly
+                                                    tabindex="-1"
                                                     value="{{ request('width_'.$str, $stock->width ?? '') }}"
-                                                    class="form-control"
+                                                    class="form-control bg-light"
                                                     placeholder="{{ translate('Width (cm)') }}"
                                                     step="0.01"
                                                     min="0"
-                                                    required
                                                 >
                                             </div>
                                             <div class="col-4 mb-3">
@@ -330,13 +344,14 @@
                                                 <input
                                                     type="number"
                                                     lang="en"
-                                                    name="height_{{ $str }}"
+                                                    data-dimension-master="height"
+                                                    readonly
+                                                    tabindex="-1"
                                                     value="{{ request('height_'.$str, $stock->height ?? '') }}"
-                                                    class="form-control"
+                                                    class="form-control bg-light"
                                                     placeholder="{{ translate('Height (cm)') }}"
                                                     step="0.01"
                                                     min="0"
-                                                    required
                                                 >
                                             </div>
                                         </div>
@@ -355,9 +370,11 @@
                                                     class="form-label mb-1">{{ translate('Qty Per Inner Buffer Box / Shrink Pack') }}</label>
                                                 <input
                                                     type="number"
-                                                    name="qty_per_buffer_box_{{ $str }}"
+                                                    data-dimension-master="qty_per_buffer_box"
+                                                    readonly
+                                                    tabindex="-1"
                                                     value="{{ request('qty_per_buffer_box_'.$str, $stock->qty_per_buffer_box ?? '') }}"
-                                                    class="form-control"
+                                                    class="form-control bg-light"
                                                     step="1"
                                                     min="0"
                                                     placeholder="{{ translate('Units per buffer box') }}"
@@ -368,9 +385,11 @@
                                                     class="form-label mb-1">{{ translate('Weight Of Inner Buffer Box / Shrink Pack') }}</label>
                                                 <input
                                                     type="number"
-                                                    name="weight_buffer_box_{{ $str }}"
+                                                    data-dimension-master="weight_buffer_box"
+                                                    readonly
+                                                    tabindex="-1"
                                                     value="{{ request('weight_buffer_box_'.$str, $stock->weight_buffer_box ?? '') }}"
-                                                    class="form-control"
+                                                    class="form-control bg-light"
                                                     step="0.001"
                                                     min="0"
                                                     placeholder="{{ translate('Weight per buffer box') }}"
@@ -381,9 +400,11 @@
                                                     class="form-label mb-1">{{ translate('Buffer Length (cm)') }}</label>
                                                 <input
                                                     type="number"
-                                                    name="buffer_length_{{ $str }}"
+                                                    data-dimension-master="buffer_length"
+                                                    readonly
+                                                    tabindex="-1"
                                                     value="{{ request('buffer_length_'.$str, $stock->buffer_length ?? '') }}"
-                                                    class="form-control"
+                                                    class="form-control bg-light"
                                                     step="0.01"
                                                     min="0"
                                                     placeholder="{{ translate('Length') }}"
@@ -394,9 +415,11 @@
                                                     class="form-label mb-1">{{ translate('Buffer Width (cm)') }}</label>
                                                 <input
                                                     type="number"
-                                                    name="buffer_width_{{ $str }}"
+                                                    data-dimension-master="buffer_width"
+                                                    readonly
+                                                    tabindex="-1"
                                                     value="{{ request('buffer_width_'.$str, $stock->buffer_width ?? '') }}"
-                                                    class="form-control"
+                                                    class="form-control bg-light"
                                                     step="0.01"
                                                     min="0"
                                                     placeholder="{{ translate('Width') }}"
@@ -407,9 +430,11 @@
                                                     class="form-label mb-1">{{ translate('Buffer Height (cm)') }}</label>
                                                 <input
                                                     type="number"
-                                                    name="buffer_height_{{ $str }}"
+                                                    data-dimension-master="buffer_height"
+                                                    readonly
+                                                    tabindex="-1"
                                                     value="{{ request('buffer_height_'.$str, $stock->buffer_height ?? '') }}"
-                                                    class="form-control"
+                                                    class="form-control bg-light"
                                                     step="0.01"
                                                     min="0"
                                                     placeholder="{{ translate('Height') }}"
@@ -431,9 +456,11 @@
                                                     class="form-label mb-1">{{ translate('Total Qty of Outer Case/Shipper/Carton') }}</label>
                                                 <input
                                                     type="number"
-                                                    name="total_qty_per_case_{{ $str }}"
+                                                    data-dimension-master="total_qty_per_case"
+                                                    readonly
+                                                    tabindex="-1"
                                                     value="{{ request('total_qty_per_case_'.$str, $stock->total_qty_per_case ?? '') }}"
-                                                    class="form-control"
+                                                    class="form-control bg-light"
                                                     step="1"
                                                     min="0"
                                                     placeholder="{{ translate('Total units per case') }}"
@@ -444,9 +471,11 @@
                                                     class="form-label mb-1">{{ translate('Total Weight Of Outer Case/Shipper/Carton') }}</label>
                                                 <input
                                                     type="number"
-                                                    name="weight_case_{{ $str }}"
+                                                    data-dimension-master="weight_case"
+                                                    readonly
+                                                    tabindex="-1"
                                                     value="{{ request('weight_case_'.$str, $stock->weight_case ?? '') }}"
-                                                    class="form-control"
+                                                    class="form-control bg-light"
                                                     step="0.001"
                                                     min="0"
                                                     placeholder="{{ translate('Weight per case') }}"
@@ -457,9 +486,11 @@
                                                     class="form-label mb-1">{{ translate('Case Length (cm)') }}</label>
                                                 <input
                                                     type="number"
-                                                    name="case_length_{{ $str }}"
+                                                    data-dimension-master="case_length"
+                                                    readonly
+                                                    tabindex="-1"
                                                     value="{{ request('case_length_'.$str, $stock->case_length ?? '') }}"
-                                                    class="form-control"
+                                                    class="form-control bg-light"
                                                     step="0.01"
                                                     min="0"
                                                     placeholder="{{ translate('Length') }}"
@@ -470,9 +501,11 @@
                                                     class="form-label mb-1">{{ translate('Case Width (cm)') }}</label>
                                                 <input
                                                     type="number"
-                                                    name="case_width_{{ $str }}"
+                                                    data-dimension-master="case_width"
+                                                    readonly
+                                                    tabindex="-1"
                                                     value="{{ request('case_width_'.$str, $stock->case_width ?? '') }}"
-                                                    class="form-control"
+                                                    class="form-control bg-light"
                                                     step="0.01"
                                                     min="0"
                                                     placeholder="{{ translate('Width') }}"
@@ -483,9 +516,11 @@
                                                     class="form-label mb-1">{{ translate('Case Height (cm)') }}</label>
                                                 <input
                                                     type="number"
-                                                    name="case_height_{{ $str }}"
+                                                    data-dimension-master="case_height"
+                                                    readonly
+                                                    tabindex="-1"
                                                     value="{{ request('case_height_'.$str, $stock->case_height ?? '') }}"
-                                                    class="form-control"
+                                                    class="form-control bg-light"
                                                     step="0.01"
                                                     min="0"
                                                     placeholder="{{ translate('Height') }}"

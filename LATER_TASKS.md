@@ -8,7 +8,7 @@ Things found while working on something else, kept here until we reach that mast
 - IDs never change and are never reused. New task = next free number.
 - Status: ⬜ open · 🔧 in progress · ✅ done (add date and branch) · ❌ dropped (add reason)
 
-**Next free ID: L-029**
+**Next free ID: L-034**
 
 ## Tags
 
@@ -51,6 +51,18 @@ Things found while working on something else, kept here until we reach that mast
 | L-024 | ⬜ | Seller panel and digital product forms still have discount boxes (saved but unused, no notice), and the seller order page has no Bill Discount row. Sellers are switched off today; fix before turning them on | `seller/product/products/*`, `backend/product/digital_products/*`, `seller/orders/show.blade.php` | `[PRODUCT]` `[ORDER]` | 2026-12-24 |
 | L-026 | ⬜ | Points paid into the wallet are not taken back when a paid order is later cancelled or refunded (wallet gift rewards behave the same). Decide if they should be | `WalletRewardService::creditPoints` | `[PAYMENT]` `[ORDER]` | 2026-12-24 |
 | L-027 | ⬜ | Old discount data is still saved but unused: product discounts (638 locally), old coupons, flash deals, the scheme number on sizes and lots. Remove with a file in `sqlupdates/` once the client confirms nothing is needed from it | `products`, `product_batches`, `product_stocks`, `coupons`, `flash_deals` | `[PRODUCT]` `[COUPON]` `[FLASH-DEAL]` | 2026-12-24 |
+
+## Weight And Dimension Master `[WEIGHT-DIM]`
+
+**Done 2026-12-24 on `sabir/live`:** this master is the only source of weight, size, pack and minimum order quantity. The product add and edit grids show them view only and never save them; the storefront shipping charge, product page, Stock Report, Product And Price List and invoice read the master only, with nothing borrowed from the product; an order saves its net weight and volume when placed, so its invoice does not change later.
+
+| ID | Status | Task | Where | Also touches | Added |
+|---|---|---|---|---|---|
+| L-029 | ⬜ | **Data.** 1,676 of 2,256 sizes on sale have no usable piece weight in the master locally (1,191 blank, 485 under 2 g, which is a placeholder or a weight typed in kg). Courier booking and the shipping charge guess 0.21 kg a piece for those. Get the real weights; once filled, decide whether the guess should go | `ShipmentPackage::DEFAULT_ITEM_WEIGHT_KG`, Weight And Dimension Master | `[SHIPPING]` | 2026-12-24 |
+| L-030 | ⬜ | **Data.** 343 sizes hold the 1 x 1 x 1 placeholder size and only 98 have a gross weight. Net weight is used for the parcel when gross is blank | Weight And Dimension Master | `[SHIPPING]` | 2026-12-24 |
+| L-031 | ⬜ | Old weight fields are still saved but unused: `products.weight` and the text in `products.product_weight_vol`. Remove with a file in `sqlupdates/` once the client confirms | `products` | `[PRODUCT]` | 2026-12-24 |
+| L-032 | ⬜ | Mobile app orders do not save net weight and volume on the order (website and Add Order do), and the seller app still returns the old product weight. Do before turning the app or sellers on | `Api/V2/OrderController.php`, `Resources/V2/Seller/ProductDetailsCollection.php` | `[APP]` | 2026-12-24 |
+| L-033 | ⬜ | The product add and edit grid still has a "Scheme Free Qty" box. Free goods come from Discount Master now, so the box does nothing. Make it view only or remove it | `sku_combinations.blade.php`, `sku_combinations_edit.blade.php` | `[DISCOUNT]` `[PRODUCT]` | 2026-12-24 |
 
 ## Batch Master `[BATCH]`
 

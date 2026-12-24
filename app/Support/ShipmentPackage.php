@@ -51,6 +51,66 @@ class ShipmentPackage
         return $dims;
     }
 
+    /** The size (product_stocks row) an order or cart line is for. Never another size of the product. */
+    public static function stockFor($product, $variation)
+    {
+        if (!$product) {
+            return null;
+        }
+        $product->loadMissing('stocks.dimensionSheet');
+
+        return $product->stocks->first(fn ($stock) => (string) $stock->variant === (string) $variation);
+    }
+
+    /** Net weight of one piece in kg from the master, or null when it holds no usable weight. */
+    public static function pieceNetKg($stock): ?float
+    {
+        $grams = static::grams($stock?->weight ?? null);
+
+        return $grams !== null ? $grams / 1000 : null;
+    }
+
+    /**
+     * Gross weight in kg of a cart or order line for the shipping charge: the master's piece gross
+     * weight (net when no gross is entered), or the courier default when the master has none.
+     */
+    public static function lineWeightKg($product, $variation, int $quantity): float
+    {
+        return (float) static::line(static::stockFor($product, $variation), $product, $quantity)['weight'] * max(1, $quantity);
+    }
+
+    /**
+     * Net weight (kg) and volume (CBM) of a set of lines, from the master only. A line whose size
+     * has no weight or no size in the master adds nothing; nothing is borrowed from the product.
+     *
+     * @param iterable $rows each [stock, quantity]
+     * @return array{net_weight_kg: float|null, volume_cbm: float|null} null when no line had the value
+     */
+    public static function netTotals(iterable $rows): array
+    {
+        $weight = null;
+        $volume = null;
+        foreach ($rows as [$stock, $quantity]) {
+            $quantity = (int) $quantity;
+            if (!$stock || $quantity < 1) {
+                continue;
+            }
+            $kg = static::pieceNetKg($stock);
+            if ($kg !== null) {
+                $weight = ($weight ?? 0.0) + $kg * $quantity;
+            }
+            [$length, $width, $height] = static::dims($stock->length ?? null, $stock->width ?? null, $stock->height ?? null);
+            if ($length !== null) {
+                $volume = ($volume ?? 0.0) + ($length * $width * $height * $quantity) / 1000000;
+            }
+        }
+
+        return [
+            'net_weight_kg' => $weight !== null ? round($weight, 6) : null,
+            'volume_cbm' => $volume !== null ? round($volume, 6) : null,
+        ];
+    }
+
     /**
      * Package line for one order/cart row, read from the stock's master data.
      * $product is accepted for older callers but its legacy weight field is not used.

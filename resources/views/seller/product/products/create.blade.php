@@ -64,8 +64,9 @@
                                 <label class="col-md-3 col-from-label">{{ translate('Weight') }}
                                     <small>({{ translate('In Kg') }})</small></label>
                                 <div class="col-md-8">
-                                    <input type="number" class="form-control" name="weight" step="0.01" value="0.00"
-                                        placeholder="0.00">
+                                    {{-- Weight belongs to the Weight And Dimension Master: never asked for here. --}}
+                                    <input type="number" class="form-control bg-light" data-dimension-master="weight" value="" readonly tabindex="-1">
+                                    <small class="text-muted">{{ translate('Set by the admin in Weight And Dimension Master.') }}</small>
                                 </div>
                             </div>
                             <div class="form-group row">

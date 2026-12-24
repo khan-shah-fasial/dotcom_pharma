@@ -1261,7 +1261,10 @@ class HomeController extends Controller
             ($breadth ?? '-') . ' x ' .
             ($height ?? '-');
 
-        $weight = $product_stock->weight ?? $product->product_weight_vol;
+        // From the Weight And Dimension Master only; a size with no weight shows a dash.
+        $weight = is_numeric($product_stock->weight) && (float) $product_stock->weight > 0
+            ? rtrim(rtrim(number_format((float) $product_stock->weight, 3, '.', ''), '0'), '.') . ' g'
+            : null;
         $count = $product_stock->count;
         $stock_min_qty = max(1, (int) ($product_stock->min_qty ?? $product->min_qty ?? 1));
         $formattedExpiry = $expiryDate ? Carbon::parse($expiryDate)->format('M Y') : null;
