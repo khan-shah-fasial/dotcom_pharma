@@ -1,0 +1,13 @@
+# Data files for "php artisan sqlupdates:run", one file name per line, run top to bottom.
+# Each file is run once on a database and then remembered in the sql_update_runs table.
+#
+# Rules for a file listed here:
+#   - It changes rows only. Structure (tables, columns, indexes) goes in database/migrations.
+#   - It is safe to run twice (INSERT ... WHERE NOT EXISTS, UPDATE that sets the same value again).
+#   - No DELIMITER lines. Never list a demo_*.sql or report_*.sql file.
+#   - Add new files at the bottom. Do not edit a file after it has run on live; add a new one.
+#
+# After a pull on the server:
+#   php artisan migrate --force && php artisan sqlupdates:run --force
+
+notification_type_wallet_reward.sql

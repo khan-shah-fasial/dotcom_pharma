@@ -56,7 +56,8 @@ F19 Batch Master vs sold lots · F23 Discount Master not applied anywhere · F20
 
 ## 5. Data clean-up before go-live (👤 / 🖥️)
 
-- SQL files to run, in order: round 1–3 cleanup files (`master_category_brand_cleanup.sql`, `customer_transport_cleanup.sql`, `attribute_sizechart_cleanup.sql`), `sqlupdates/cart_three_decimals.sql`, `sqlupdates/order_details_discount_master.sql`, `sqlupdates/orders_coupon_code.sql`, `sqlupdates/orders_points_earned.sql`, `sqlupdates/notification_type_wallet_reward.sql`, then any `sqlupdates/v*.sql` newer than the live database.
+- **Database work after every pull (from 2026-12-24), one line:** `php artisan migrate --force && php artisan sqlupdates:run --force`. The first part adds missing tables and columns (structure only). The second runs the data files named in `sqlupdates/run_list.txt`, each once per database, and records them in `sql_update_runs`. Take a database backup first. Covered this way: the order columns for Discount Master, coupon code and points, the product id indexes, and `notification_type_wallet_reward.sql`.
+- Still by hand, once, if not already done on live: the round 1–3 cleanup files (`master_category_brand_cleanup.sql`, `customer_transport_cleanup.sql`, `attribute_sizechart_cleanup.sql`). They remove and correct rows, so they are not in the run list until someone decides they should run on live. Then any `sqlupdates/v*.sql` newer than the live database.
 - Before deploying, check the Amountwise and Couponwise rows in Discount Master: from this version every running one takes money off real bills.
 - Delete test orders `UITEST-1001…1004` and tax rows `UAT-G12`/`UAT-EX`; fix bad state rows, add Ladakh.
 - 128 placeholder GST numbers and 15 GSTIN/state mismatches (`report_gstin_state_mismatch.sql`).
@@ -188,5 +189,7 @@ Now:
 - Checked on a throwaway database: baseline run twice, schema identical to live (2,649 tables/columns/indexes/foreign keys), 0 rows.
 
 `migrate:status` on this database: 6 pending (baseline + 5 no-ops), all no-ops here. Running them only records them as run. The `migrations` table still has 37 rows for archived names (harmless).
+
+**Data files (2026-12-24):** `php artisan sqlupdates:run` runs the files named in `sqlupdates/run_list.txt`, top to bottom, once each, and records them in `sql_update_runs` (created by a migration). Only listed files ever run; a listed file must change rows only and be safe to run twice. A statement failing anywhere in a file stops the run and that file is not recorded. `--pretend` lists what would run; without `--force` it asks first. `tests/Feature/SqlUpdatesRunnerTest` covers it. Migrations stay structure only.
 
 Destructive Artisan commands are blocked (branch `sabir/block-destructive-commands`): `migrate:fresh`, `migrate:refresh`, `migrate:reset` and `db:wipe` are replaced by app commands of the same name (`app/Console/Commands/Protect/`) that print an error and exit 1, whatever options are passed. Laravel 10 has no built-in switch for this. Tested against a throwaway database (a row survived all four); `tests/Feature/DestructiveCommandsAreBlockedTest` keeps it that way. `migrate` and `migrate:rollback` still work (rollback of the baseline is refused by the baseline itself).
