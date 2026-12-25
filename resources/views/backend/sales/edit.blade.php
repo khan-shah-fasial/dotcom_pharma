@@ -23,14 +23,7 @@
         if (!is_array($extraPackingCases)) {
             $extraPackingCases = [];
         }
-        $productBatchDiscountTotal = round((float) $order->orderDetails->sum(function ($d) {
-            if ((bool) ($d->is_scheme ?? false)) {
-                return 0;
-            }
-            $base = (float) ($d->before_productandbatch_discount ?? $d->sale_price ?? 0);
-            $sale = (float) ($d->sale_price ?? 0);
-            return max(0, $base - $sale) * (int) ($d->quantity ?? 0);
-        }), 3);
+        $discountBreakdown = $order->discountBreakdown();
     @endphp
 
     <style>
@@ -874,19 +867,37 @@
                                 </label>
                             </div>
                             <div id="edit-section-discounts" class="p-3">
-                                <div class="form-group">
-                                    <label>{{ translate('Productwise / Batchwise Discount') }}</label>
-                                    <input type="text" class="form-control" value="{{ number_format($productBatchDiscountTotal, 3, '.', '') }}" readonly>
-                                </div>
-                                <div class="form-group">
+                                {{-- One field per discount; a view-only one shows only when this order has it. --}}
+                                @if ($discountBreakdown['productwise'] > 0)
+                                    <div class="form-group" id="edit-discount-productwise">
+                                        <label>{{ translate('Productwise Discount') }}</label>
+                                        <input type="text" class="form-control" value="{{ number_format($discountBreakdown['productwise'], 3, '.', '') }}" readonly>
+                                    </div>
+                                @endif
+                                @if ($discountBreakdown['batchwise'] > 0)
+                                    <div class="form-group" id="edit-discount-batchwise">
+                                        <label>{{ translate('Batchwise Discount') }}</label>
+                                        <input type="text" class="form-control" value="{{ number_format($discountBreakdown['batchwise'], 3, '.', '') }}" readonly>
+                                    </div>
+                                @endif
+                                <div class="form-group {{ $discountBreakdown['coupon'] > 0 || $discountBreakdown['additional'] > 0 ? '' : 'mb-0' }}" id="edit-discount-amountwise">
                                     <label>{{ translate('Amountwise Discount') }}</label>
                                     <input type="number" min="0" step="0.001" class="form-control" name="amountwise_discount" value="{{ old('amountwise_discount', $order->amountwise_discount ?? 0) }}">
                                     @error('amountwise_discount') <div class="text-danger small">{{ $message }}</div> @enderror
                                 </div>
-                                <div class="form-group mb-0">
-                                    <label>{{ translate('Coupon / Additional Discount') }}</label>
-                                    <input type="text" class="form-control" value="{{ number_format((float) ($order->coupon_discount ?? 0), 3, '.', '') }}" readonly>
-                                </div>
+                                @if ($discountBreakdown['coupon'] > 0)
+                                    <div class="form-group mb-0" id="edit-discount-coupon">
+                                        <label>{{ translate('Coupon Discount') }}</label>
+                                        <input type="text" class="form-control" value="{{ number_format($discountBreakdown['coupon'], 3, '.', '') }}" readonly>
+                                        <small class="text-muted">{{ translate('Coupon Code') }}: {{ $order->coupon_code }}</small>
+                                    </div>
+                                @endif
+                                @if ($discountBreakdown['additional'] > 0)
+                                    <div class="form-group mb-0" id="edit-discount-additional">
+                                        <label>{{ translate('Additional Discount') }}</label>
+                                        <input type="text" class="form-control" value="{{ number_format($discountBreakdown['additional'], 3, '.', '') }}" readonly>
+                                    </div>
+                                @endif
                             </div>
                         </div>
                     </div>

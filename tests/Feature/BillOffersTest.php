@@ -150,6 +150,64 @@ class BillOffersTest extends TestCase
         $this->assertEqualsWithDelta((float) $order->grand_total, $this->printed($order, 'Grand Total Payable'), 0.002);
     }
 
+    /** Client sheet 27-10-2026: the five discounts are listed one by one, and one shows only when the bill has it. */
+    public function test_each_discount_is_listed_on_its_own_and_only_when_the_bill_has_it(): void
+    {
+        $this->offer('productwise', [], ['applied_on' => 'sku', 'product_id' => self::PRODUCT, 'product_stock_id' => self::STOCK,
+            'role_key' => 'ptr', 'qty_slab_from' => 1, 'value_type' => 'percent', 'value_percent' => 10, 'sheet_payload' => null]);
+        $this->offer('couponwise', $this->flat(20));
+        $this->clearRows();
+
+        // Preview used by the Add Order screen.
+        $withCoupon = $this->preview(['coupon_code' => 'QACODE']);
+        $this->assertGreaterThan(0, $withCoupon['productwise_discount']);
+        $this->assertEqualsWithDelta(0, $withCoupon['batchwise_discount'], 0.001);
+        $this->assertEqualsWithDelta(20, $withCoupon['coupon_code_discount'], 0.001);
+        $this->assertEqualsWithDelta(0, $withCoupon['additional_discount_amount'], 0.001);
+
+        $typed = ['additional_discount_enabled' => 1, 'additional_discount' => 15, 'additional_discount_type' => 'amount'];
+        $withAdditional = $this->preview($typed);
+        $this->assertEqualsWithDelta(0, $withAdditional['coupon_code_discount'], 0.001);
+        $this->assertEqualsWithDelta(15, $withAdditional['additional_discount_amount'], 0.001);
+        $this->assertEqualsWithDelta(15, $withAdditional['coupon_discount'], 0.001);
+
+        // Saved orders: same split on the edit screen and the order page.
+        $couponOrder = $this->place(['coupon_code' => 'QACODE']);
+        $split = $couponOrder->fresh()->discountBreakdown();
+        $this->assertEqualsWithDelta($withCoupon['productwise_discount'], $split['productwise'], 0.01);
+        $this->assertEqualsWithDelta(0, $split['batchwise'], 0.001);
+        $this->assertEqualsWithDelta(20, $split['coupon'], 0.001);
+        $this->assertEqualsWithDelta(0, $split['additional'], 0.001);
+
+        $additionalOrder = $this->place($typed);
+        $split = $additionalOrder->fresh()->discountBreakdown();
+        $this->assertEqualsWithDelta(0, $split['coupon'], 0.001);
+        $this->assertEqualsWithDelta(15, $split['additional'], 0.001);
+
+        $edit = (string) $this->get(route('orders.edit', $couponOrder->id))->assertOk()->getContent();
+        $this->assertStringContainsString('id="edit-discount-productwise"', $edit);
+        $this->assertStringContainsString('id="edit-discount-coupon"', $edit);
+        $this->assertStringNotContainsString('id="edit-discount-batchwise"', $edit);
+        $this->assertStringNotContainsString('id="edit-discount-additional"', $edit);
+
+        $edit = (string) $this->get(route('orders.edit', $additionalOrder->id))->assertOk()->getContent();
+        $this->assertStringContainsString('id="edit-discount-additional"', $edit);
+        $this->assertStringNotContainsString('id="edit-discount-coupon"', $edit);
+
+        $page = (string) $this->get(route('all_orders.show', encrypt($additionalOrder->id)))->assertOk()->getContent();
+        $this->assertStringContainsString('Less: Productwise Discount', $page);
+        $this->assertStringContainsString('Less: Additional Discount', $page);
+        $this->assertStringNotContainsString('Less: Coupon Discount', $page);
+        $this->assertStringNotContainsString('Less: Batchwise Discount', $page);
+        $this->assertStringNotContainsString('Less: Amountwise Discount', $page);
+
+        $create = (string) $this->get(route('orders.create', ['entry' => 'sales']))->assertOk()->getContent();
+        foreach (['summary-productwise', 'summary-batchwise', 'summary-amountwise', 'summary-coupon', 'summary-additional',
+            'discount-field-productwise', 'discount-field-batchwise'] as $id) {
+            $this->assertStringContainsString('id="' . $id . '"', $create);
+        }
+    }
+
     public function test_bill_outside_the_range_gets_nothing(): void
     {
         $this->offer('amount_wise', $this->percent(5, 500000));

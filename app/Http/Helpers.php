@@ -3786,6 +3786,10 @@ if (!function_exists('product_restock')) {
      * The stock row is found through the line's batch (batch -> product_stock_id)
      * before falling back to the variant text, because the variant label can be
      * renamed after the order (attribute value rename) and then nothing matched.
+     *
+     * Only what the invoice type did to stock is undone: Performa and Order
+     * never took stock out, so nothing goes back; a Sales Return added stock,
+     * so cancelling it takes that quantity out again (never below zero).
      */
     function product_restock($orderDetail, ?string $statusBefore = null)
     {
@@ -3793,6 +3797,12 @@ if (!function_exists('product_restock')) {
         if (in_array($statusBefore, ['delivered', 'cancelled'], true)) {
             return;
         }
+
+        $order = $orderDetail->order;
+        $stockEffect = \App\Support\DocumentType::stockEffect(
+            $order->document_type ?? null,
+            $order->document_type_custom ?? null
+        );
 
         $variant = $orderDetail->variation;
         if ($orderDetail->variation == null) {
@@ -3831,7 +3841,14 @@ if (!function_exists('product_restock')) {
                 $product->save();
             }
 
+            if ($stockEffect === 'none') {
+                return;
+            }
+
             $restockQty = (int) $orderDetail->quantity;
+            if ($stockEffect === 'plus') {
+                $restockQty = -$restockQty;
+            }
 
             if (!empty($orderDetail->batch_id)) {
                 $batch = ProductBatch::where('id', $orderDetail->batch_id)
@@ -3839,7 +3856,7 @@ if (!function_exists('product_restock')) {
                     ->first();
 
                 if ($batch) {
-                    $batch->qty += $restockQty;
+                    $batch->qty = max(0, $batch->qty + $restockQty);
                     $batch->save();
 
                     $product_stock->load('batches');
@@ -3850,7 +3867,7 @@ if (!function_exists('product_restock')) {
                 }
             }
 
-            $product_stock->qty += $restockQty;
+            $product_stock->qty = max(0, $product_stock->qty + $restockQty);
             $product_stock->save();
         }
     }

@@ -1229,10 +1229,16 @@ span#picker-info-stock-badge {
                         </label>
                     </div>
                     <div id="section-discounts" class="card-body">
-                        <div class="form-group">
-                            <label>{{ translate('Productwise / Batchwise Discount') }}</label>
-                            <input type="text" class="form-control" id="sidebar-product-batch-discount-display" value="0.000" readonly>
-                            <small class="text-muted">{{ translate('Calculated automatically from product and batch rates.') }}</small>
+                        {{-- Productwise and Batchwise come from Discount Master: each shows only when this bill has it. --}}
+                        <div class="form-group d-none" id="discount-field-productwise">
+                            <label>{{ translate('Productwise Discount') }}</label>
+                            <input type="text" class="form-control" id="sidebar-productwise-discount-display" value="0.000" readonly>
+                            <small class="text-muted">{{ translate('Applied from Discount Master') }}</small>
+                        </div>
+                        <div class="form-group d-none" id="discount-field-batchwise">
+                            <label>{{ translate('Batchwise Discount') }}</label>
+                            <input type="text" class="form-control" id="sidebar-batchwise-discount-display" value="0.000" readonly>
+                            <small class="text-muted">{{ translate('Applied from Discount Master') }}</small>
                         </div>
                         <div class="form-group">
                             <label>{{ translate('Amountwise Discount') }}</label>
@@ -1242,8 +1248,8 @@ span#picker-info-stock-badge {
                             <div id="amountwise-auto-message" class="small text-success"></div>
                         </div>
                         <div class="form-group">
-                            <label>{{ translate('Coupon Code') }}</label>
-                            <input type="text" class="form-control" name="coupon_code" id="order-coupon-code" maxlength="80" autocomplete="off" value="{{ old('coupon_code') }}">
+                            <label>{{ translate('Coupon Discount') }}</label>
+                            <input type="text" class="form-control" name="coupon_code" id="order-coupon-code" maxlength="80" autocomplete="off" value="{{ old('coupon_code') }}" placeholder="{{ translate('Coupon Code') }}">
                             @error('coupon_code') <div class="text-danger small">{{ $message }}</div> @enderror
                             <div id="order-coupon-message" class="small mt-1"></div>
                         </div>
@@ -1582,17 +1588,26 @@ span#picker-info-stock-badge {
                                     <td>{{ translate('Product Subtotal') }}</td>
                                     <td class="text-right order-summary-value" id="summary-subtotal">0.000</td>
                                 </tr>
-                                <tr class="text-danger">
-                                    <td>{{ translate('Less: Product / Batch Wise Discount') }}</td>
-                                    <td class="text-right order-summary-value" id="summary-product-discount">0.000</td>
+                                {{-- One line per discount; a line shows only when this bill has that discount. --}}
+                                <tr class="text-danger d-none js-discount-summary-row">
+                                    <td>{{ translate('Less: Productwise Discount') }}</td>
+                                    <td class="text-right order-summary-value" id="summary-productwise">0.000</td>
                                 </tr>
-                                <tr class="text-danger">
+                                <tr class="text-danger d-none js-discount-summary-row">
+                                    <td>{{ translate('Less: Batchwise Discount') }}</td>
+                                    <td class="text-right order-summary-value" id="summary-batchwise">0.000</td>
+                                </tr>
+                                <tr class="text-danger d-none js-discount-summary-row">
                                     <td>{{ translate('Less: Amountwise Discount') }}</td>
                                     <td class="text-right order-summary-value" id="summary-amountwise">0.000</td>
                                 </tr>
-                                <tr class="text-danger">
-                                    <td>{{ translate('Less: Coupon / Additional Discount') }}</td>
+                                <tr class="text-danger d-none js-discount-summary-row">
+                                    <td>{{ translate('Less: Coupon Discount') }}</td>
                                     <td class="text-right order-summary-value" id="summary-coupon">0.000</td>
+                                </tr>
+                                <tr class="text-danger d-none js-discount-summary-row">
+                                    <td>{{ translate('Less: Additional Discount') }}</td>
+                                    <td class="text-right order-summary-value" id="summary-additional">0.000</td>
                                 </tr>
                                 <tr>
                                     <td>{{ translate('Add : Packing & Forwarding') }}</td>
@@ -3342,11 +3357,30 @@ span#picker-info-stock-badge {
                 });
             }
 
+            // The five discounts are listed one by one, and one shows only when this bill has it.
+            function showDiscountBreakdown(data) {
+                var amounts = {
+                    productwise: Number(data.productwise_discount || 0),
+                    batchwise: Number(data.batchwise_discount || 0),
+                    amountwise: Number(data.amountwise_discount || 0),
+                    coupon: Number(data.coupon_code_discount || 0),
+                    additional: Number(data.additional_discount_amount || 0)
+                };
+                Object.keys(amounts).forEach(function (key) {
+                    $('#summary-' + key).text(money(amounts[key]))
+                        .closest('tr').toggleClass('d-none', amounts[key] <= 0);
+                });
+                $('#sidebar-productwise-discount-display').val(money(amounts.productwise));
+                $('#sidebar-batchwise-discount-display').val(money(amounts.batchwise));
+                $('#discount-field-productwise').toggleClass('d-none', amounts.productwise <= 0);
+                $('#discount-field-batchwise').toggleClass('d-none', amounts.batchwise <= 0);
+            }
+
             function refreshSummary(validateDiscount) {
                 $('#summary-message').text('');
                 if (!$('#selected-customer-id').val() || !lines.length) {
                     $('.order-summary-value').text('0.000');
-                    $('#sidebar-product-batch-discount-display').val('0.000');
+                    showDiscountBreakdown({});
                     $('#summary-product-tax, #summary-shipping-tax').text('0.000');
                     $('#scheme-quantity-notice').addClass('d-none').text('');
                     renderWalletRewardPreview(null);
@@ -3376,10 +3410,7 @@ span#picker-info-stock-badge {
                         : Math.max(0, netProduct - couponDiscount) + shippingBase;
 
                     $('#summary-subtotal').text(money(data.subtotal));
-                    $('#summary-product-discount').text(money(productDiscount));
-                    $('#sidebar-product-batch-discount-display').val(money(productDiscount));
-                    $('#summary-coupon').text(money(couponDiscount));
-                    $('#summary-amountwise').text(money(data.amountwise_discount));
+                    showDiscountBreakdown(data);
                     $('#amountwise-auto-message').text(
                         Number($('input[name="amountwise_discount"]').val() || 0) <= 0 && Number(data.amountwise_discount || 0) > 0
                             ? '{{ translate('Applied from Discount Master') }}: -' + money(data.amountwise_discount) : ''

@@ -60,13 +60,13 @@ class OrderCancelRestockTest extends TestCase
         $this->customer = $customer;
     }
 
-    private function placeOrder(int $qty): Order
+    private function placeOrder(int $qty, string $documentType = 'sales_invoice'): Order
     {
         $addressId = DB::table('addresses')->where('user_id', $this->customer->id)->value('id');
         $request = new Request([
             'customer_id' => $this->customer->id,
             'company_id' => DB::table('companies')->orderBy('id')->value('id'),
-            'document_type' => 'sales_invoice',
+            'document_type' => $documentType,
             'payment_type' => 'manual',
             'payment_status' => 'unpaid',
             'send_order_notification' => 0,
@@ -131,5 +131,38 @@ class OrderCancelRestockTest extends TestCase
 
         $this->cancel($order);
         $this->assertSame($afterDelivery, $this->qty(), 'delivered goods are not put back in stock');
+    }
+
+    /** Client sheet 27-10-2026: Performa and Order do not touch stock, so cancel or delete gives nothing back. */
+    public function test_cancel_or_delete_of_performa_or_order_leaves_stock_alone(): void
+    {
+        $start = $this->qty();
+
+        foreach (['performa_invoice', 'order_entry'] as $documentType) {
+            $order = $this->placeOrder(3, $documentType);
+            $this->assertSame($start, $this->qty(), $documentType . ' does not take stock out');
+            $this->cancel($order);
+            $this->assertSame($start, $this->qty(), 'cancelled ' . $documentType . ' adds no stock');
+
+            // Delete calls the same code for every line of the order.
+            foreach ($this->placeOrder(3, $documentType)->orderDetails as $detail) {
+                product_restock($detail);
+            }
+            $this->assertSame($start, $this->qty(), 'deleted ' . $documentType . ' adds no stock');
+        }
+    }
+
+    /** A Sales Return adds stock, so cancelling it takes that quantity out again instead of adding it twice. */
+    public function test_cancel_of_sales_return_takes_the_returned_stock_out_again(): void
+    {
+        $start = $this->qty();
+        $order = $this->placeOrder(3, 'sales_return');
+        $this->assertSame([$start[0] + 3, $start[1] + 3], $this->qty());
+
+        $this->cancel($order);
+        $this->assertSame($start, $this->qty());
+
+        $this->cancel($order);
+        $this->assertSame($start, $this->qty(), 'cancelling twice changes nothing more');
     }
 }

@@ -36,6 +36,39 @@ class Order extends Model
         return $this->hasMany(OrderDetail::class);
     }
 
+    /**
+     * The five discounts on this order as separate amounts, for screens that list them one by one.
+     * A line's own discount is Batchwise or Productwise (only one offer applies to a line). The order
+     * saves one amount for coupon and additional discount: it is a coupon when a code was saved with it.
+     */
+    public function discountBreakdown(): array
+    {
+        $productwise = 0.0;
+        $batchwise = 0.0;
+        foreach ($this->orderDetails as $detail) {
+            if ((bool) ($detail->is_scheme ?? false)) {
+                continue;
+            }
+            $rate = (float) ($detail->before_productandbatch_discount ?? $detail->sale_price ?? 0);
+            $gap = max(0, $rate - (float) ($detail->sale_price ?? 0));
+            $split = OrderDetail::discountSplit($rate, $gap, $detail->discount_master_type ?? null);
+            $quantity = (int) ($detail->quantity ?? 0);
+            $productwise += $split['pd_unit'] * $quantity;
+            $batchwise += $split['bd_unit'] * $quantity;
+        }
+
+        $billDiscount = (float) ($this->coupon_discount ?? 0);
+        $hasCouponCode = filled($this->coupon_code ?? null);
+
+        return [
+            'productwise' => round($productwise, 3),
+            'batchwise' => round($batchwise, 3),
+            'amountwise' => round((float) ($this->amountwise_discount ?? 0), 3),
+            'coupon' => $hasCouponCode ? round($billDiscount, 3) : 0.0,
+            'additional' => $hasCouponCode ? 0.0 : round($billDiscount, 3),
+        ];
+    }
+
     public function refund_requests()
     {
         return $this->hasMany(RefundRequest::class);

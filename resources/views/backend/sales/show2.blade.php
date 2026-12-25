@@ -12,10 +12,14 @@
         $formatDate = fn ($value) => $value ? \Carbon\Carbon::parse($value)->format('d-m-Y') : '—';
         $formatAmount = fn ($value) => single_price((float) ($value ?? 0));
         $formatEnum = fn ($value) => filled($value) ? translate(ucwords(str_replace('_', ' ', $value))) : '—';
-        $productDiscount = $order->orderDetails->sum(function ($detail) {
-            return max(0, (float) ($detail->before_productandbatch_discount ?? 0) - (float) ($detail->sale_price ?? 0))
-                * (int) ($detail->quantity ?? 0);
-        });
+        // One summary line per discount; a line shows only when the order has that discount.
+        $discountLines = array_filter([
+            'Less: Productwise Discount' => $order->discountBreakdown()['productwise'],
+            'Less: Batchwise Discount' => $order->discountBreakdown()['batchwise'],
+            'Less: Amountwise Discount' => $order->discountBreakdown()['amountwise'],
+            'Less: Coupon Discount' => $order->discountBreakdown()['coupon'],
+            'Less: Additional Discount' => $order->discountBreakdown()['additional'],
+        ], fn ($amount) => $amount > 0);
         $loadingLocation = $order->loading_location_type === 'air'
             ? $order->loadingAirport
             : $order->loadingSeaPort;
@@ -451,9 +455,9 @@
                     <table class="table table-sm mb-0">
                         <tbody>
                             <tr><td>{{ translate('Product Subtotal') }}</td><td class="text-right">{{ $formatAmount($order->orderDetails->sum('price')) }}</td></tr>
-                            <tr><td>{{ translate('Less: Product / Batch Wise Discount') }}</td><td class="text-right text-danger">- {{ $formatAmount($productDiscount) }}</td></tr>
-                            <tr><td>{{ translate('Less: Amountwise Discount') }}</td><td class="text-right text-danger">- {{ $formatAmount($order->amountwise_discount) }}</td></tr>
-                            <tr><td>{{ translate('Less: Coupon / Additional Discount') }}</td><td class="text-right text-danger">- {{ $formatAmount($order->coupon_discount) }}</td></tr>
+                            @foreach ($discountLines as $discountLabel => $discountAmount)
+                                <tr><td>{{ translate($discountLabel) }}</td><td class="text-right text-danger">- {{ $formatAmount($discountAmount) }}</td></tr>
+                            @endforeach
                             <tr><td>{{ translate('Add: Shipping / Freight') }}</td><td class="text-right">{{ $formatAmount($order->orderDetails->sum('shipping_cost')) }}</td></tr>
                             <tr><td>{{ translate('Total Tax Value') }}</td><td class="text-right">{{ $formatAmount($order->orderDetails->sum('tax')) }}</td></tr>
                             <tr class="summary-total"><td>{{ translate('Grand Total') }}</td><td class="text-right">{{ $formatAmount($order->grand_total) }}</td></tr>

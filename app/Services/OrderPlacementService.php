@@ -1269,6 +1269,7 @@ class OrderPlacementService
         $productSubtotal = 0.0;
         $productwiseDiscount = 0.0;
         $batchwiseDiscount = 0.0;
+        $couponCodeDiscount = 0.0;
         $mrpValueTotal = 0.0;
         $schemeDiscountValue = 0.0;
         $productGrossTotal = 0.0;
@@ -1291,6 +1292,7 @@ class OrderPlacementService
             &$productSubtotal,
             &$productwiseDiscount,
             &$batchwiseDiscount,
+            &$couponCodeDiscount,
             &$mrpValueTotal,
             &$schemeDiscountValue,
             &$productGrossTotal,
@@ -1393,6 +1395,10 @@ class OrderPlacementService
             $subtotal += round($taxableAmount, 3);
             $tax += round($lineTax, 3);
             $couponDiscount += $lineCoupon;
+            // A line's bill discount comes from a coupon code or from the Additional Discount staff typed, never both.
+            if (!empty($line['coupon_code'])) {
+                $couponCodeDiscount += $lineCoupon;
+            }
             $productDiscount += round($discountAmount, 3);
             $finalTotal += $finalAmount;
 
@@ -1531,6 +1537,8 @@ class OrderPlacementService
             'batchwise_discount' => round($batchwiseDiscount, 3),
             'amountwise_discount' => round($amountwiseDiscount, 3),
             'coupon_discount' => round($couponDiscount, 3),
+            'coupon_code_discount' => round($couponCodeDiscount, 3),
+            'additional_discount_amount' => round(max(0, $couponDiscount - $couponCodeDiscount), 3),
             'pack_forwarding' => round($packForwarding, 3),
             'insurance_charges' => round($insuranceCharges, 3),
             'other_charges' => round($otherCharges, 3),
