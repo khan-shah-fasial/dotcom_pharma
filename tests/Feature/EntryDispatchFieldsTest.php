@@ -13,8 +13,9 @@ use Tests\TestCase;
  *
  * Titles and stock per invoice type, and the rule for Sales, Bill Of Supply and
  * Sales Return: the LR and attachment fields are not asked on Add Order, and
- * become required on Edit once the goods are dispatched. Which fields are
- * hidden per type is done in the browser and was checked on the screens.
+ * become required on Edit once the goods are dispatched. Consignee Copy is not
+ * in the sheet's list for those three, so it stays on Add Order. Which fields
+ * are hidden per type is done in the browser and was checked on the screens.
  * Changes are rolled back.
  */
 class EntryDispatchFieldsTest extends TestCase
@@ -65,6 +66,28 @@ class EntryDispatchFieldsTest extends TestCase
             $this->assertSame($stock, DocumentType::stockEffect($type), $type);
             $this->assertSame($taxRule, DocumentType::taxRule($type), $type);
         }
+    }
+
+    /**
+     * Add Order, Sales / Bill Of Supply / Sales Return: the sheet lists five fields
+     * as not required. Consignee Copy is not in that list, so it stays.
+     */
+    public function test_add_order_marks_only_the_five_listed_fields_as_later_fields(): void
+    {
+        $html = (string) $this->get(route('orders.create', ['entry' => 'sales']))->assertOk()->getContent();
+
+        preg_match_all('/<div class="form-group[^"]*js-after-dispatch-field[^"]*">\s*<label>([^<]+)<\/label>/', $html, $found);
+        $this->assertSame([
+            'LR / GR / Doc / Vehicle / AWB No.',
+            'LR Date',
+            'Carrier Pvt. Mark',
+            'Attached File Name',
+            'Attachment Option',
+        ], array_map('trim', $found[1]));
+
+        $this->assertStringContainsString('<div class="form-group" id="consignee-copy-group">', $html);
+        $this->assertStringContainsString("find('.js-after-dispatch-field').toggleClass('d-none', isSalesBosReturn)", $html);
+        $this->assertStringContainsString('var hideDispatchedCard = isPerformaOrOrder;', $html);
     }
 
     public function test_dispatch_fields_are_not_required_before_dispatch(): void

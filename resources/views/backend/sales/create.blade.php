@@ -1090,15 +1090,15 @@ span#picker-info-stock-badge {
                         </label>
                     </div>
                     <div id="section-dispatched-details" class="card-body">
-                        <div class="form-group">
+                        <div class="form-group js-after-dispatch-field">
                             <label>{{ translate('LR / GR / Doc / Vehicle / AWB No.') }}</label>
                             <input type="text" class="form-control" name="lr_number" value="{{ old('lr_number') }}">
                         </div>
-                        <div class="form-group">
+                        <div class="form-group js-after-dispatch-field">
                             <label>{{ translate('LR Date') }}</label>
                             <input type="date" class="form-control" name="lr_date" value="{{ old('lr_date') }}">
                         </div>
-                        <div class="form-group">
+                        <div class="form-group js-after-dispatch-field">
                             <label>{{ translate('Carrier Pvt. Mark') }}</label>
                             <input type="text" class="form-control" name="pm_accountant_name" value="{{ old('pm_accountant_name') }}">
                             @error('pm_accountant_name') <div class="text-danger small">{{ $message }}</div> @enderror
@@ -1118,12 +1118,12 @@ span#picker-info-stock-badge {
                             <div class="selected-file-list mt-1" id="cc-attachment-names"></div>
                             @error('cc_attachments') <div class="text-danger small">{{ $message }}</div> @enderror
                         </div>
-                        <div class="form-group">
+                        <div class="form-group js-after-dispatch-field">
                             <label>{{ translate('Attached File Name') }}</label>
                             <input type="text" class="form-control" name="attached_file_name" value="{{ old('attached_file_name') }}">
                             @error('attached_file_name') <div class="text-danger small">{{ $message }}</div> @enderror
                         </div>
-                        <div class="form-group mb-0">
+                        <div class="form-group mb-0 js-after-dispatch-field">
                             <label>{{ translate('Attachment Option') }}</label>
                             <input type="file" class="form-control multi-file-input" name="order_attachments[]" id="order-attachments" multiple
                                 accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx,.csv" data-list="#order-attachment-names">
@@ -1899,6 +1899,8 @@ span#picker-info-stock-badge {
                 var isOn = $checkbox.is(':checked') && !$target.closest('.card').hasClass('d-none');
                 $target.toggleClass('d-none', !$checkbox.is(':checked'));
                 $target.find(':input').prop('disabled', !isOn);
+                // A field hidden for this invoice type is never sent.
+                $target.find('.js-after-dispatch-field.d-none :input').prop('disabled', true);
                 if ($.fn.selectpicker) {
                     $target.find('.aiz-selectpicker').selectpicker('refresh');
                 }
@@ -1935,12 +1937,16 @@ span#picker-info-stock-badge {
                 $ewbCard.toggleClass('d-none', isPerformaOrOrder);
                 syncSectionSwitch($ewbCard.find('.js-section-toggle'));
 
-                var hideDispatchedCard = isPerformaOrOrder || isSalesBosReturn;
+                // Performa and Order: the whole card is not required.
+                // Sales, Bill Of Supply and Sales Return: LR No, LR Date, Carrier Pvt. Mark,
+                // Attached File Name and Attachment Option come later on Edit, after dispatch.
+                // Consignee Copy stays on this screen for those three.
+                var hideDispatchedCard = isPerformaOrOrder;
                 var $dispatchedCard = $('#section-card-dispatched-details');
                 $dispatchedCard.toggleClass('d-none', hideDispatchedCard);
+                $dispatchedCard.find('.js-after-dispatch-field').toggleClass('d-none', isSalesBosReturn);
                 if (hideDispatchedCard) {
-                    $('#consignee-copy-status').val('not_attached');
-                    $('#cc-attachments').prop('required', false);
+                    $('#consignee-copy-status').val('not_attached').trigger('change');
                 }
                 syncSectionSwitch($dispatchedCard.find('.js-section-toggle'));
 
