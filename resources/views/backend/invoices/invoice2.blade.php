@@ -202,6 +202,7 @@
         'quotation' => 'Quotation No.',
         'inquiry' => 'Inquiry No.',
         'counter_offer' => 'Counter Offer No.',
+        'purchase_quotation' => 'Quotation No.',
         'purchase_order' => 'Purchase Order No.',
         'purchase_invoice' => 'Purchase No.',
         'purchase_return' => 'Purchase Return No.',

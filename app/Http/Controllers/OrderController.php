@@ -1839,7 +1839,7 @@ class OrderController extends Controller
         );
         $isDispatchedStatus = in_array((string) $order->delivery_status, ['picked_up', 'on_the_way', 'delivered'], true);
         $requireDispatchFields = $isDispatchedStatus
-            && in_array($canonicalDocType, ['sales_invoice', 'bill_of_supply', 'sales_return'], true);
+            && in_array($canonicalDocType, DocumentType::GOODS_TYPES, true);
         $hasOrderAttachmentAlready = $order->attachments->where('category', 'order_attachment')->isNotEmpty();
 
         $validated = $request->validate([

@@ -1887,9 +1887,12 @@ span#picker-info-stock-badge {
                 return map[val] || val;
             }
 
+            // Per invoice type: stock (none / plus / minus), number box title and the two field groups.
+            var documentTypeRules = @json(\App\Support\DocumentType::screenRules());
+
             function currentDocumentRequiresStockCheck() {
-                var type = currentCanonicalDocumentType();
-                return type !== 'performa_invoice' && type !== 'order_entry' && type !== 'sales_return';
+                // Stock is checked only when this invoice type takes stock out.
+                return (documentTypeRules.stock[currentCanonicalDocumentType()] || 'minus') === 'minus';
             }
 
             function syncSectionSwitch($checkbox) {
@@ -1908,16 +1911,13 @@ span#picker-info-stock-badge {
 
             function syncDocumentTypeRules() {
                 var docType = currentCanonicalDocumentType();
-                var isPerformaOrOrder = docType === 'performa_invoice' || docType === 'order_entry';
-                var isSalesBosReturn = docType === 'sales_invoice' || docType === 'bill_of_supply' || docType === 'sales_return';
+                // Performa and Order, and on the purchase side Inquiry, Counter Offer, Quotation and Purchase Order.
+                var isPerformaOrOrder = documentTypeRules.beforeGoods.indexOf(docType) !== -1;
+                // Sales, Bill Of Supply and Sales Return, and on the purchase side Purchase Invoice and Purchase Return.
+                var isSalesBosReturn = documentTypeRules.goods.indexOf(docType) !== -1;
                 var international = ($('#sales-market-input').val() || currentInvoiceType) === 'international';
 
-                var numberHeadings = {
-                    performa_invoice: '{{ translate('Performa Invoice No') }}',
-                    sales_invoice: '{{ translate('Sales Invoice No') }}',
-                    bill_of_supply: '{{ translate('Bill Of Supply No') }}',
-                    sales_return: '{{ translate('Sales Return No') }}'
-                };
+                var numberHeadings = documentTypeRules.numberHeadings;
                 var useShortDate = Boolean(numberHeadings[docType]);
                 $('#order-no-heading-text').text(numberHeadings[docType] || '{{ translate('Order No.') }}');
                 $('#order-date-heading-text').text(useShortDate ? '{{ translate('Date') }}' : '{{ translate('Order Date') }}');
@@ -2469,7 +2469,7 @@ span#picker-info-stock-badge {
                     ? '{{ translate('Carrier Tax No.') }}'
                     : '{{ translate('Carrier GST No.') }}');
                 var docType = currentCanonicalDocumentType();
-                var hideReverse = international || docType === 'performa_invoice' || docType === 'order_entry';
+                var hideReverse = international || documentTypeRules.beforeGoods.indexOf(docType) !== -1;
                 $('#domestic-invoice-fields').toggleClass('d-none', hideReverse)
                     .find(':input').prop('disabled', hideReverse);
                 syncTransportLogistics();

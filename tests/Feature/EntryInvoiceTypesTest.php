@@ -36,7 +36,8 @@ class EntryInvoiceTypesTest extends TestCase
     {
         $this->assertSame(['sales_return'], $this->optionValues('/admin/orders/create?entry=sales_return'));
         $this->assertSame(
-            ['inquiry', 'counter_offer', 'quotation', 'purchase_order', 'purchase_invoice'],
+            // Purchase Entry's Quotation has its own key (shown as "Quotation"), so it can follow the purchase rules.
+            ['inquiry', 'counter_offer', 'purchase_quotation', 'purchase_order', 'purchase_invoice'],
             $this->optionValues('/admin/orders/create?entry=purchase')
         );
         $this->assertSame(['purchase_return'], $this->optionValues('/admin/orders/create?entry=purchase_return'));

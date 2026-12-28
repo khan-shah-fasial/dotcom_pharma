@@ -16,9 +16,46 @@ class DocumentType
         'sales_return' => 'Sales Return',
         'inquiry' => 'Inquiry',
         'counter_offer' => 'Counter Offer',
+        // Purchase Entry has its own Quotation: it never moves stock. The Sales one keeps its own rule.
+        'purchase_quotation' => 'Quotation',
         'purchase_order' => 'Purchase Order',
         'purchase_invoice' => 'Purchase Invoice',
         'purchase_return' => 'Purchase Return',
+    ];
+
+    /*
+     * Rules per invoice type. Sales side: client sheet "Correction Required Very Urgently
+     * 27-10-2026". Purchase side: the same rules mirrored (Purchase Order like Order, Purchase
+     * Invoice like Sales, Purchase Return like Sales Return, with stock moving the other way).
+     */
+
+    /** Raised before goods move: stock is not touched, and Reverse Charges, Packed / Checked / Billing By, EWB and the Dispatched Details are not asked for. */
+    public const BEFORE_GOODS_TYPES = [
+        'performa_invoice', 'order_entry',
+        'inquiry', 'counter_offer', 'purchase_quotation', 'purchase_order',
+    ];
+
+    /** Goods move: LR No. and Date, Carrier Pvt. Mark, Attached File Name and Attachment are asked for on Edit, once dispatched. */
+    public const GOODS_TYPES = [
+        'sales_invoice', 'bill_of_supply', 'sales_return',
+        'purchase_invoice', 'purchase_return',
+    ];
+
+    /** Goods come in: stock goes up. */
+    public const STOCK_PLUS_TYPES = ['sales_return', 'purchase_invoice'];
+
+    /** Title of the number box. A type not listed keeps "Order No." with "Order Date" and "Order Time". */
+    public const NUMBER_HEADINGS = [
+        'performa_invoice' => 'Performa Invoice No',
+        'sales_invoice' => 'Sales Invoice No',
+        'bill_of_supply' => 'Bill Of Supply No',
+        'sales_return' => 'Sales Return No',
+        'inquiry' => 'Inquiry No',
+        'counter_offer' => 'Counter Offer No',
+        'purchase_quotation' => 'Quotation No',
+        'purchase_order' => 'Purchase Order No',
+        'purchase_invoice' => 'Purchase Invoice No',
+        'purchase_return' => 'Purchase Return No',
     ];
 
     public const ENTRIES = [
@@ -45,7 +82,7 @@ class DocumentType
             'types' => [
                 'inquiry',
                 'counter_offer',
-                'quotation',
+                'purchase_quotation',
                 'purchase_order',
                 'purchase_invoice',
             ],
@@ -98,6 +135,7 @@ class DocumentType
         'international invoice' => 'international_invoice',
         'sales return' => 'sales_return',
         'quotation' => 'quotation',
+        'purchase' => 'purchase_invoice',
     ];
 
     /**
@@ -223,14 +261,33 @@ class DocumentType
     public static function stockEffect(?string $type, $custom = null): string
     {
         $key = self::canonicalKey($type, $custom);
-        if (in_array($key, ['performa_invoice', 'order_entry'], true)) {
+        if (in_array($key, self::BEFORE_GOODS_TYPES, true)) {
             return 'none';
         }
-        if ($key === 'sales_return') {
+        if (in_array($key, self::STOCK_PLUS_TYPES, true)) {
             return 'plus';
         }
 
         return 'minus';
+    }
+
+    /**
+     * The rules the Add Order and Edit Order screens apply in the browser, for every listed type:
+     * stock (none / plus / minus), the number box title, and the two groups above.
+     */
+    public static function screenRules(): array
+    {
+        $stock = [];
+        foreach (array_keys(self::TYPES) as $key) {
+            $stock[$key] = self::stockEffect($key);
+        }
+
+        return [
+            'stock' => $stock,
+            'numberHeadings' => array_map(fn ($heading) => translate($heading), self::NUMBER_HEADINGS),
+            'beforeGoods' => self::BEFORE_GOODS_TYPES,
+            'goods' => self::GOODS_TYPES,
+        ];
     }
 
     public static function taxRule(?string $type, $custom = null): ?string
@@ -250,31 +307,21 @@ class DocumentType
     {
         $key = self::canonicalKey($type, $custom);
 
-        return match ($key) {
-            'performa_invoice' => 'Performa Invoice No',
-            'sales_invoice' => 'Sales Invoice No',
-            'bill_of_supply' => 'Bill Of Supply No',
-            'sales_return' => 'Sales Return No',
-            default => 'Order No.',
-        };
+        return self::NUMBER_HEADINGS[$key] ?? 'Order No.';
     }
 
     public static function dateHeading(?string $type, $custom = null): string
     {
         $key = self::canonicalKey($type, $custom);
 
-        return in_array($key, ['performa_invoice', 'sales_invoice', 'bill_of_supply', 'sales_return'], true)
-            ? 'Date'
-            : 'Order Date';
+        return isset(self::NUMBER_HEADINGS[$key]) ? 'Date' : 'Order Date';
     }
 
     public static function timeHeading(?string $type, $custom = null): string
     {
         $key = self::canonicalKey($type, $custom);
 
-        return in_array($key, ['performa_invoice', 'sales_invoice', 'bill_of_supply', 'sales_return'], true)
-            ? 'Time'
-            : 'Order Time';
+        return isset(self::NUMBER_HEADINGS[$key]) ? 'Time' : 'Order Time';
     }
 
     public static function seriesCode($type, $custom = null): string

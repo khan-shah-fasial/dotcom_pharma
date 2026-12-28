@@ -9,7 +9,7 @@
         $editDocTypeKey = \App\Support\DocumentType::canonicalKey($order->document_type, $order->document_type_custom);
         $isDispatchedDelivery = in_array((string) $order->delivery_status, ['picked_up', 'on_the_way', 'delivered'], true);
         $requireDispatchFieldsOnEdit = $isDispatchedDelivery
-            && in_array($editDocTypeKey, ['sales_invoice', 'bill_of_supply', 'sales_return'], true);
+            && in_array($editDocTypeKey, \App\Support\DocumentType::GOODS_TYPES, true);
         $storedPackingCases = [];
         if (isset($order->packing_cases) && $order->packing_cases) {
             $decodedCases = is_array($order->packing_cases)
@@ -1130,21 +1130,20 @@
                 }
             }
 
+            // Per invoice type: stock (none / plus / minus), number box title and the two field groups.
+            var documentTypeRules = @json(\App\Support\DocumentType::screenRules());
             var isDispatchedDelivery = @json($isDispatchedDelivery);
             var hasExistingOrderAttachments = @json($hasExistingOrderAttachments);
 
             function syncEditDocumentTypeRules() {
                 var docType = currentEditCanonicalDocType();
-                var isPerformaOrOrder = docType === 'performa_invoice' || docType === 'order_entry';
-                var isSalesBosReturn = docType === 'sales_invoice' || docType === 'bill_of_supply' || docType === 'sales_return';
+                // Performa and Order, and on the purchase side Inquiry, Counter Offer, Quotation and Purchase Order.
+                var isPerformaOrOrder = documentTypeRules.beforeGoods.indexOf(docType) !== -1;
+                // Sales, Bill Of Supply and Sales Return, and on the purchase side Purchase Invoice and Purchase Return.
+                var isSalesBosReturn = documentTypeRules.goods.indexOf(docType) !== -1;
                 var requireDispatch = isDispatchedDelivery && isSalesBosReturn;
 
-                var numberHeadings = {
-                    performa_invoice: '{{ translate('Performa Invoice No') }}',
-                    sales_invoice: '{{ translate('Sales Invoice No') }}',
-                    bill_of_supply: '{{ translate('Bill Of Supply No') }}',
-                    sales_return: '{{ translate('Sales Return No') }}'
-                };
+                var numberHeadings = documentTypeRules.numberHeadings;
                 var useShortDate = Boolean(numberHeadings[docType]);
                 $('#edit-order-no-heading').text(numberHeadings[docType] || '{{ translate('Order No.') }}');
                 $('#edit-order-date-heading').text(useShortDate ? '{{ translate('Date') }}' : '{{ translate('Order Date') }}');
