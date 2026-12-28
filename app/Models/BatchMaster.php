@@ -8,14 +8,42 @@ use Illuminate\Support\Facades\Storage;
 
 class BatchMaster extends Model
 {
-    // Batch Master is where a lot's selling prices are changed: copy MRP and the
-    // price lists onto the live lot the shop sells from, then rebuild cached prices.
+    /**
+     * Not a column. The stock the screen showed for this batch when it was opened, set by the
+     * controller before saving. The lot's stock moves by (qty typed - this), so a sale made while
+     * the screen was open is not lost. Left null, the stock of a lot that already exists is not touched.
+     */
+    public ?float $lotQtyBaseline = null;
+
+    // Batch Master is where a lot is added and changed: saving a row makes or updates the live
+    // lot the shop sells from (MasterPricing::pushBatchMasterToLot), then rebuilds cached prices.
     protected static function booted(): void
     {
         static::saved(function (self $master) {
             \App\Services\MasterPricing::pushBatchMasterToLot($master);
             \App\Services\MasterPricing::bumpVersion();
         });
+    }
+
+    /**
+     * Stock changes on the lot (a sale, a return, a cancel, the Stock Report) are shown on its
+     * Batch / Lot Master row, so the master never shows an old stock figure.
+     */
+    public static function mirrorLotStock(ProductBatch $lot): void
+    {
+        static $ready = null;
+        $ready ??= self::extendedColumnsReady() && Schema::hasColumn('batch_masters', 'source_product_batch_id');
+        if (!$ready || !$lot->id) {
+            return;
+        }
+
+        // A plain table update: no model events, and the row's "updated" time stays as it is.
+        \Illuminate\Support\Facades\DB::table('batch_masters')
+            ->where('source_product_batch_id', $lot->id)
+            ->where('product_stock_id', $lot->product_stock_id)
+            ->whereNull('removed_at')
+            ->where('status', 1)
+            ->update(['qty' => (float) $lot->qty]);
     }
 
     public const ROLE_KEYS = [

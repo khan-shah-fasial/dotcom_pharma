@@ -104,7 +104,7 @@
         <div class="d-flex flex-wrap justify-content-between align-items-center">
             <div>
                 <h5 class="mb-0 h6">{{ $isEdit ? translate('Edit Batch / Lot') : translate('Add New Batch / Lot') }}</h5>
-                <p class="text-muted mb-0 fs-12">{{ translate('This screen saves to Batch / Lot Master only. Live product lots and stock qty are not changed.') }}</p>
+                <p class="text-muted mb-0 fs-12">{{ translate('Saving here adds or updates the lot the shop sells from: batch code, months, MRP, stock, COA and price lists.') }}</p>
             </div>
             <div class="d-flex align-items-center">
                 <span class="mr-2 fs-12">{{ translate('Status') }}</span>
@@ -233,6 +233,8 @@
                                 <input type="hidden" name="{{ $field('source_coa') }}" value="{{ $row['source_coa'] ?? '' }}">
                                 <input type="hidden" name="{{ $field('source_purchase_history_id') }}" value="{{ $row['source_purchase_history_id'] ?? '' }}">
                                 <input type="hidden" name="{{ $field('source_product_batch_id') }}" value="{{ $row['source_product_batch_id'] ?? '' }}">
+                                {{-- The stock shown when this screen opened: the lot moves by (qty typed - this). --}}
+                                <input type="hidden" name="{{ $field('qty_loaded') }}" value="{{ $qty }}">
                                 <input type="hidden" name="{{ $field('tax_code') }}" class="tax-code" value="{{ $row['tax_code'] ?? '' }}">
                                 <input type="hidden" name="{{ $field('scheme') }}" value="{{ $row['scheme'] ?? '' }}">
                                 <input type="hidden" name="{{ $field('batch_discount_percent') }}" value="{{ $row['batch_discount_percent'] ?? '' }}">
@@ -306,6 +308,7 @@
             <input type="hidden" data-name="source_coa" value="">
             <input type="hidden" data-name="source_purchase_history_id" value="">
             <input type="hidden" data-name="source_product_batch_id" value="">
+            <input type="hidden" data-name="qty_loaded" value="">
             <input type="hidden" data-name="tax_code" class="tax-code" value="">
             <input type="hidden" data-name="scheme" value="">
             <input type="hidden" data-name="batch_discount_percent" value="">

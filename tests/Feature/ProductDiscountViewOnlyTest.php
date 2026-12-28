@@ -123,21 +123,12 @@ class ProductDiscountViewOnlyTest extends TestCase
             $this->assertStringNotContainsString($gone, $page->getContent() . $table);
         }
         $rows = $this->fields($table, '/');
-        $this->assertStringContainsString('"id":"' . $batch->id . '"', json_encode($rows['batches'] ?? []));
-
-        $qtyKey = null;
-        foreach ($rows['batches'] as $variant => $lots) {
-            foreach ($lots as $index => $lot) {
-                if ((int) ($lot['id'] ?? 0) === (int) $batch->id) {
-                    $rows['batches'][$variant][$index]['qty'] = $batch->qty + 1;
-                    $qtyKey = $variant;
-                }
-            }
-        }
-        $this->assertNotNull($qtyKey);
+        // Batches are no longer on this form (Batch / Lot Master has them), so the save is proved with another field.
+        $this->assertArrayNotHasKey('batches', $rows);
+        $form['meta_title'] = 'QA discount view only ' . $product->id;
         $this->post(route('products.update', $product->id), array_replace($form, $rows))->assertSessionHasNoErrors();
 
-        $this->assertSame($batch->qty + 1, (int) DB::table('product_batches')->where('id', $batch->id)->value('qty'), 'The form was really saved.');
+        $this->assertSame($form['meta_title'], DB::table('products')->where('id', $product->id)->value('meta_title'), 'The form was really saved.');
         $this->assertEquals($productBefore, DB::table('products')->where('id', $product->id)->first($productColumns));
         $this->assertEquals($batchBefore, DB::table('product_batches')->where('id', $batch->id)->first($batchColumns));
     }

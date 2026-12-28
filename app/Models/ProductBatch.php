@@ -35,6 +35,16 @@ class ProductBatch extends Model
         'scheme' => 'integer',
     ];
 
+    protected static function booted(): void
+    {
+        // Keep the Batch / Lot Master row showing this lot's real stock.
+        static::saved(function (self $lot) {
+            if ($lot->wasRecentlyCreated || $lot->wasChanged('qty')) {
+                BatchMaster::mirrorLotStock($lot);
+            }
+        });
+    }
+
     public function product()
     {
         return $this->belongsTo(Product::class);

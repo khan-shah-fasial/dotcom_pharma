@@ -8,7 +8,7 @@ Things found while working on something else, kept here until we reach that mast
 - IDs never change and are never reused. New task = next free number.
 - Status: ⬜ open · 🔧 in progress · ✅ done (add date and branch) · ❌ dropped (add reason)
 
-**Next free ID: L-034**
+**Next free ID: L-035**
 
 ## Tags
 
@@ -48,7 +48,7 @@ Things found while working on something else, kept here until we reach that mast
 | ID | Status | Task | Where | Also touches | Added |
 |---|---|---|---|---|---|
 | L-023 | ⬜ | "You save" lines are measured from MRP, not from a Discount Master offer: product page "Total You Save", invoice "You save" and "Average discount", customer "Total Saved" page. Decide whether they stay, change to the offer only, or go | `frontend/layouts/app.blade.php`, `invoice2.blade.php`, `PurchaseHistoryController::spendAndSave` | `[STOREFRONT]` `[INVOICE]` | 2026-12-24 |
-| L-024 | ⬜ | Seller panel and digital product forms still have discount boxes (saved but unused, no notice), and the seller order page has no Bill Discount row. Sellers are switched off today; fix before turning them on | `seller/product/products/*`, `backend/product/digital_products/*`, `seller/orders/show.blade.php` | `[PRODUCT]` `[ORDER]` | 2026-12-24 |
+| L-024 | ⬜ | Seller panel and digital product forms still have discount boxes (saved but unused, no notice), and the seller order page has no Bill Discount row. **Added 2026-12-28:** the seller product form still shows batch rows and Scheme Free Qty, and they are no longer saved. Sellers are switched off today; fix before turning them on | `seller/product/products/*`, `backend/product/digital_products/*`, `seller/orders/show.blade.php` | `[PRODUCT]` `[ORDER]` | 2026-12-24 |
 | L-026 | ⬜ | Points paid into the wallet are not taken back when a paid order is later cancelled or refunded (wallet gift rewards behave the same). Decide if they should be | `WalletRewardService::creditPoints` | `[PAYMENT]` `[ORDER]` | 2026-12-24 |
 | L-027 | ⬜ | Old discount data is still saved but unused: product discounts (638 locally), old coupons, flash deals, the scheme number on sizes and lots. Remove with a file in `sqlupdates/` once the client confirms nothing is needed from it | `products`, `product_batches`, `product_stocks`, `coupons`, `flash_deals` | `[PRODUCT]` `[COUPON]` `[FLASH-DEAL]` | 2026-12-24 |
 
@@ -62,7 +62,7 @@ Things found while working on something else, kept here until we reach that mast
 | L-030 | ⬜ | **Data.** 343 sizes hold the 1 x 1 x 1 placeholder size and only 98 have a gross weight. Net weight is used for the parcel when gross is blank | Weight And Dimension Master | `[SHIPPING]` | 2026-12-24 |
 | L-031 | ⬜ | Old weight fields are still saved but unused: `products.weight` and the text in `products.product_weight_vol`. Remove with a file in `sqlupdates/` once the client confirms | `products` | `[PRODUCT]` | 2026-12-24 |
 | L-032 | ⬜ | Mobile app orders do not save net weight and volume on the order (website and Add Order do), and the seller app still returns the old product weight. Do before turning the app or sellers on | `Api/V2/OrderController.php`, `Resources/V2/Seller/ProductDetailsCollection.php` | `[APP]` | 2026-12-24 |
-| L-033 | ⬜ | The product add and edit grid still has a "Scheme Free Qty" box. Free goods come from Discount Master now, so the box does nothing. Make it view only or remove it | `sku_combinations.blade.php`, `sku_combinations_edit.blade.php` | `[DISCOUNT]` `[PRODUCT]` | 2026-12-24 |
+| L-033 | ✅ 2026-12-28 `sabir/live` | **Done:** the box is removed from the add and edit grid and a product save no longer reads it. Original task: The product add and edit grid still has a "Scheme Free Qty" box. Free goods come from Discount Master now, so the box does nothing. Make it view only or remove it | `sku_combinations.blade.php`, `sku_combinations_edit.blade.php` | `[DISCOUNT]` `[PRODUCT]` | 2026-12-24 |
 
 ## Batch Master `[BATCH]`
 
@@ -70,6 +70,7 @@ Things found while working on something else, kept here until we reach that mast
 |---|---|---|---|---|---|
 | L-007 | ✅ 2026-12-24 `sabir/live` | **Done:** the list shows only offers running today and no longer falls back to the percent saved on the lot. Original task: list shows expired offers (13 batches of SKU id 4692) | `attachListingDiscounts` in `BatchMasterController.php` | `[DISCOUNT]` | 2026-12-23 |
 | L-020 | ⬜ | Invoice prints the product's old expiry (DOTMEC shows 01-25) when the batch has no expiry saved. 1,620 in-stock batches have none. Print a dash instead, and get the real dates | Line 650 of `resources/views/backend/invoices/invoice2.blade.php` | `[INVOICE]` | 2026-12-23 |
+| L-034 | ✅ 2026-12-28 `sabir/live` | **Done:** saving a batch in Batch / Lot Master now makes or updates the lot the shop sells from (code, months, MRP, stock, COA, price lists), and the master row shows the lot's real stock. A new product is still published by hand from the product list. Original task: **High. Do before this goes live.** No screen can add a new lot or new stock now. The batch rows left the product form on 2026-12-28, and Batch / Lot Master only copies MRP and the price lists onto a lot that already exists: it does not make the lot, and its stock, months and COA do not reach the lot the shop sells from. Make Batch / Lot Master create and update the sold lot (code, months, MRP, stock, COA, price lists), then let a new product be published once it has a lot | `MasterPricing::pushBatchMasterToLot`, `BatchMasterController.php`, `ProductStockService.php` | `[PRODUCT]` `[ORDER]` `[STOREFRONT]` | 2026-12-28 |
 
 ## Coupon `[COUPON]`
 

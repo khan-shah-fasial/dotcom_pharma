@@ -16,7 +16,7 @@ use Tests\TestCase;
 
 /**
  * Weight, size, pack and minimum order quantity come from the Weight And Dimension Master only.
- * The product form shows them view only and never saves them; nothing is borrowed from the product;
+ * The product form shows them as text, has no box for them and never saves them; nothing is borrowed from the product;
  * an order keeps the net weight and volume it was placed with. Runs on the local DB in a transaction.
  */
 class WeightDimensionMasterOnlyTest extends TestCase
@@ -100,10 +100,11 @@ class WeightDimensionMasterOnlyTest extends TestCase
         $form['category_id'] = $product->category_id;
         $table = $this->post(route('products.sku_combination_edit'), $form + ['id' => $product->id])->assertOk()->getContent();
 
-        // Shown, view only, and nothing the browser could post.
+        // Shown as text only: no box for any of them, and nothing the browser could post.
         $this->assertStringContainsString('dimension-master-note', $table);
-        $this->assertStringContainsString('data-dimension-master="weight"', $table);
-        $this->assertStringContainsString('value="123.456"', $table);
+        $this->assertStringNotContainsString('data-dimension-master', $table, 'A weight or size box is still on the product form.');
+        $this->assertStringContainsString('123.456', $table);
+        $this->assertMatchesRegularExpression('/41(\.0+)? × 42(\.0+)? × 43(\.0+)?/u', $table);
         foreach (ProductStockService::DIMENSION_MASTER_FIELDS as $field) {
             $this->assertStringNotContainsString('name="' . $field . '_', $table, $field . ' is still an input on the product form.');
         }

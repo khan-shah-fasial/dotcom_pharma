@@ -138,6 +138,7 @@ class BatchMasterController extends Controller
                         }
                         $this->applyCoa($existing, $payload, $row);
                         $existing->fill($payload);
+                        $existing->lotQtyBaseline = $this->qtyLoaded($row['qty_loaded'] ?? null);
                         $existing->save();
                         continue;
                     }
@@ -151,6 +152,7 @@ class BatchMasterController extends Controller
                     if (empty($created->copied_at)) {
                         $created->copied_at = now();
                     }
+                    $created->lotQtyBaseline = $this->qtyLoaded($row['qty_loaded'] ?? null);
                     $created->save();
                     $before[$code] = true;
                 }
@@ -227,6 +229,7 @@ class BatchMasterController extends Controller
         }
 
         $row->fill($payload);
+        $row->lotQtyBaseline = $this->qtyLoaded($request->input('qty_loaded'));
         $row->save();
 
         flash(translate('Batch / Lot Master updated successfully.'))->success();
@@ -767,6 +770,12 @@ class BatchMasterController extends Controller
     private function purchaseRateVisible(): bool
     {
         return (int) session('batch_master_prate_until', 0) > time();
+    }
+
+    /** The stock the screen showed for a batch when it was opened; null when the screen did not send it. */
+    private function qtyLoaded($value): ?float
+    {
+        return is_numeric($value) ? (float) $value : null;
     }
 
     private function rowPayload(BatchMasterRequest $request, array $row, int $index): array

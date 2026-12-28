@@ -5,7 +5,6 @@ namespace App\Services;
 use AizPackages\CombinationGenerate\Services\CombinationService;
 use App\Models\ProductStock;
 use App\Utility\ProductUtility;
-use App\Models\ProductBatch;
 use App\Models\Product;
 use App\Models\ProductNotify;
 use App\Models\NotificationType;
@@ -25,6 +24,12 @@ class ProductStockService
         'qty_per_buffer_box', 'total_qty_per_case', 'weight_buffer_box', 'weight_case',
         'buffer_length', 'buffer_width', 'buffer_height', 'case_length', 'case_width', 'case_height',
     ];
+
+    /*
+     * Batches (code, months, MRP, stock, COA, price lists) and Scheme Free Qty belong to Batch / Lot
+     * Master. The product form does not ask for them and this service never reads them from a
+     * product save, so saving a product keeps every lot and every size's scheme as they are.
+     */
 
     protected function normalizeStockScheme($value): int
     {
@@ -86,78 +91,6 @@ class ProductStockService
         return null;
     }
 
-    protected function normalizeBatchDiscountTimestamp($value, bool $isEndDate = false): ?int
-    {
-        if ($value === null) {
-            return null;
-        }
-
-        $value = trim((string) $value);
-        if ($value === '') {
-            return null;
-        }
-
-        if (is_numeric($value)) {
-            $timestamp = (int) $value;
-            return $timestamp > 0 ? $timestamp : null;
-        }
-
-        $dateString = $value . ($isEndDate ? ' 23:59:59' : ' 00:00:00');
-        $parsed = strtotime($dateString);
-
-        return $parsed !== false ? (int) $parsed : null;
-    }
-
-    protected function extractBatchDiscountData(array $row): array
-    {
-        $isActive = (int) ($row['discount_active'] ?? 0) === 1;
-
-        if (!$isActive) {
-            return [
-                'discount_active' => 0,
-                'discount_type' => null,
-                'discount' => null,
-                'discount_start_date' => null,
-                'discount_end_date' => null,
-            ];
-        }
-
-        $discountType = $row['discount_type'] ?? null;
-        if (!in_array($discountType, ['percent', 'flat'], true)) {
-            $discountType = null;
-        }
-
-        $discount = isset($row['discount']) && is_numeric($row['discount']) ? (float) $row['discount'] : null;
-        if ($discount !== null && $discount <= 0) {
-            $discount = null;
-        }
-
-        $discountStartDate = $this->normalizeBatchDiscountTimestamp($row['discount_start_date'] ?? null, false);
-        $discountEndDate = $this->normalizeBatchDiscountTimestamp($row['discount_end_date'] ?? null, true);
-
-        if ($discountStartDate !== null && $discountEndDate !== null && $discountEndDate < $discountStartDate) {
-            $discountEndDate = $discountStartDate;
-        }
-
-        if ($discountType === null || $discount === null) {
-            return [
-                'discount_active' => 0,
-                'discount_type' => null,
-                'discount' => null,
-                'discount_start_date' => null,
-                'discount_end_date' => null,
-            ];
-        }
-
-        return [
-            'discount_active' => 1,
-            'discount_type' => $discountType,
-            'discount' => $discount,
-            'discount_start_date' => $discountStartDate,
-            'discount_end_date' => $discountEndDate,
-        ];
-    }
-
     public function store(array $data, $product)
     {
         // Never taken from the product form: see DIMENSION_MASTER_FIELDS.
@@ -189,17 +122,17 @@ class ProductStockService
 
                 // $product_stock->dimension = request()->get('dimension_' . str_replace('.', '_', $str), null);
 
-                $product_stock->scheme = $this->normalizeStockScheme(request()->get('scheme_' . str_replace('.', '_', $str), 0));
-
                 $product_stock->sku = $product_stock->is_hidden
                     ? '-'
                     : request()->get('sku_' . $variantInputKey, '');
                 $product_stock->image = request()->get('img_' . $variantInputKey);
                 $product_stock->save();
-
-                $this->syncBatchesFromRequest($product_stock, $str, $product);
-
             }
+
+            // Same as before the batch rows left this form: a new product starts unpublished.
+            // It has no lot yet, so it has no stock and no price to sell at.
+            $product->published = 0;
+            $product->save();
         } else {
             unset($collection['colors_active'], $collection['colors'], $collection['choice_no']);
             $qty = $collection->get('current_stock', 0);
@@ -317,10 +250,6 @@ class ProductStockService
                 $productStock->variant = $str;
                 $productStock->id_variant = $idVariant;
 
-                $oldQty = $productStock->batches()->exists()
-                    ? (int) $productStock->batches()->sum('qty')
-                    : (int) ($productStock->qty ?? 0);
-
                 // Update the fields (non-batch level)
                 $productStock->is_hidden = (int) request()->get('is_hidden_' . str_replace('.', '_', $str), 0);
                 $variantInputKey = str_replace('.', '_', $str);
@@ -328,9 +257,6 @@ class ProductStockService
 
                 // $productStock->price = request()['price_' . str_replace('.', '_', $str)];
                 // $productStock->role_price = generateRoleBasedPrices(request()['price_' . str_replace('.', '_', $str)]);
-
-
-                $productStock->scheme = $this->normalizeStockScheme(request()->get('scheme_' . str_replace('.', '_', $str), $productStock->scheme ?? 0));
 
                 $postedSku = request()->input('sku_' . $variantInputKey);
                 if ($productStock->is_hidden) {
@@ -347,23 +273,6 @@ class ProductStockService
                     $productStock->image = $postedImage;
                 }
                 $productStock->save();
-                $this->syncBatchesUpdateFromRequest($productStock, $str, $product);
-
-                // compute new qty after sync
-                $newQty = $productStock->batches()->exists()
-                    ? (int) $productStock->batches()->sum('qty')
-                    : (int) ($productStock->qty ?? 0);
-
-                Log::info('[RestockDetection] Variant update', [
-                    'product_id' => $product->id,
-                    'variant' => $str,
-                    'old_qty' => $oldQty,
-                    'new_qty' => $newQty,
-                ]);
-
-                if ($oldQty <= 0 && $newQty > 0) {
-                    $restockedVariants[] = $str !== '' ? $str : translate('Default');
-                }
             }
         } else {
             // Single variant case
@@ -437,207 +346,10 @@ class ProductStockService
         }
     }
 
-    /**
-     * Sync product batch rows for a given stock & variant from the current request.
-     *
-     * This reads request data in the following structure (per variant key):
-     * batches[VARIANT_KEY][] = [
-     *   'id'              => (optional) existing batch id,
-     *   'batch'           => string,
-     *   'mrp_price'       => numeric,
-     *   'qty'             => int,
-     *   'product_exp_date'=> date string,
-     *   'coa'             => string/file id,
-     * ]
-     *
-     * It then:
-     * - Rebuilds the batch list for this stock
-     * - Aggregates qty onto the stock
-     * - Mirrors key fields from the first batch onto the stock (mrp_price, product_exp_date, coa)
-     * - Recomputes role_price per batch based on batch MRP (using existing helper)
-     */
-    protected function syncBatchesFromRequest(ProductStock $stock, string $variantString, Product $product): void
+    /** Stock now arrives through Batch / Lot Master, which calls this when a size is back in stock. */
+    public function notifyRestocked(Product $product, array $restockedVariants): void
     {
-        // Normalize variant key: replace dots and spaces with underscores, convert to lowercase
-        $variantKey = strtolower(str_replace(['.', ' ', '-'], '_', $variantString));
-        $batchesInput = request()->input('batches.' . $variantKey, []);
-
-        // If no batch data came for this variant, keep existing behaviour and just return.
-        if (!is_array($batchesInput) || count($batchesInput) === 0) {
-            return;
-        }
-
-        // Remove existing batches for a clean re-sync
-        $stock->batches()->delete();
-
-        $totalQty = 0;
-        $firstBatch = null;
-
-        foreach ($batchesInput as $row) {
-            // Skip completely empty rows (e.g. template clones not filled)
-            $hasContent = false;
-            foreach (['batch', 'mrp_price', 'qty', 'product_exp_date', 'manufacturing_date', 'coa', 'is_non_batch'] as $field) {
-                if (!empty($row[$field])) {
-                    $hasContent = true;
-                    break;
-                }
-            }
-            if (!$hasContent) {
-                continue;
-            }
-
-            $qty = (int) ($row['qty'] ?? 0);
-            $totalQty += $qty;
-
-            $mrpPrice = $row['mrp_price'] ?? null;
-            $isNonBatch = !empty($row['is_non_batch']);
-            $batchCode = trim((string) ($row['batch'] ?? ''));
-            if ($isNonBatch && $batchCode === '') {
-                $batchCode = '-';
-            }
-
-            $batch = new ProductBatch();
-            $batch->product_id       = $product->id;
-            $batch->product_stock_id = $stock->id;
-            $batch->batch            = $batchCode !== '' ? $batchCode : null;
-            $batch->mrp_price        = $mrpPrice;
-            $batch->qty              = $qty;
-            $batch->scheme           = $this->normalizeStockScheme($row['scheme'] ?? 0);
-            $batch->product_exp_date = $isNonBatch ? null : $this->normalizeBatchMonthYearDate($row['product_exp_date'] ?? null, true);
-            $batch->manufacturing_date = $isNonBatch ? null : $this->normalizeBatchMonthYearDate($row['manufacturing_date'] ?? null);
-            $batch->coa              = $isNonBatch ? null : ($row['coa'] ?? null);
-            // Lot discounts are view only on the form; without the field, keep what is saved.
-            if (array_key_exists('discount_active', $row)) {
-                $batch->fill($this->extractBatchDiscountData($row));
-            }
-
-            // Role-based prices per batch: preserve submitted value when available.
-            if (!empty($row['role_price'])) {
-                $batch->role_price = is_string($row['role_price']) ? $row['role_price'] : json_encode($row['role_price']);
-            } elseif (!empty($mrpPrice) && function_exists('generateRoleBasedPrices')) {
-                $batch->role_price = generateRoleBasedPrices((float) 0);
-            }
-
-            $batch->save();
-
-            if ($firstBatch === null) {
-                $firstBatch = $batch;
-            }
-        }
-
-        // Mirror aggregated & representative data back onto the stock so the rest
-        // of the system (which still relies on product_stocks) continues to work.
-        if ($totalQty > 0) {
-            $stock->qty = $totalQty;
-        }
-
-        if ($firstBatch !== null) {
-            $stock->mrp_price        = $firstBatch->mrp_price;
-            $stock->product_exp_date = $firstBatch->product_exp_date;
-            $stock->coa              = $firstBatch->coa;
-        }
-
-        $stock->save();
-
-        // Existing behaviour: whenever detailed stock data changes, mark product unpublished
-
-        $product->published = 0;
-
-        $product->save();
-    }
-
-    /**
-     * Update batches from request without deleting all: update existing (by id), add new, remove only those not in request.
-     * Use this in product update flow so batch records are updated in place instead of recreated.
-     */
-    protected function syncBatchesUpdateFromRequest(ProductStock $stock, string $variantString, Product $product): void
-    {
-        $variantKey = strtolower(str_replace(['.', ' ', '-'], '_', $variantString));
-        $batchesInput = request()->input('batches.' . $variantKey, []);
-
-        if (!is_array($batchesInput) || count($batchesInput) === 0) {
-            return;
-        }
-
-        $totalQty = 0;
-        $firstBatch = null;
-
-        foreach ($batchesInput as $row) {
-            $hasContent = false;
-            foreach (['batch', 'mrp_price', 'qty', 'product_exp_date', 'manufacturing_date', 'coa', 'is_non_batch'] as $field) {
-                if ($field === 'is_non_batch') {
-                    if (!empty($row[$field])) {
-                        $hasContent = true;
-                        break;
-                    }
-                    continue;
-                }
-
-                if (isset($row[$field]) && (string) $row[$field] !== '') {
-                    $hasContent = true;
-                    break;
-                }
-            }
-            if (!$hasContent) {
-                continue;
-            }
-
-            $qty = (int) ($row['qty'] ?? 0);
-            $totalQty += $qty;
-            $mrpPrice = $row['mrp_price'] ?? null;
-            $isNonBatch = !empty($row['is_non_batch']);
-            $batchCode = trim((string) ($row['batch'] ?? ''));
-            if ($isNonBatch && $batchCode === '') {
-                $batchCode = '-';
-            }
-
-            $batch = null;
-            if (!empty($row['id'])) {
-                $batch = $stock->batches()->where('id', (int) $row['id'])->first();
-            }
-            if (!$batch) {
-                $batch = new ProductBatch();
-                $batch->product_id = $product->id;
-                $batch->product_stock_id = $stock->id;
-            }
-
-            $batch->batch            = $batchCode !== '' ? $batchCode : ($batch->batch ?? null);
-            $batch->mrp_price        = $mrpPrice;
-            $batch->qty              = $qty;
-            $batch->scheme           = $this->normalizeStockScheme($row['scheme'] ?? 0);
-            $batch->product_exp_date = $isNonBatch ? null : $this->normalizeBatchMonthYearDate($row['product_exp_date'] ?? null, true);
-            $batch->manufacturing_date = $isNonBatch ? null : $this->normalizeBatchMonthYearDate($row['manufacturing_date'] ?? null);
-            $batch->coa              = $isNonBatch ? null : ($row['coa'] ?? null);
-            // Lot discounts are view only on the form; without the field, keep what is saved.
-            if (array_key_exists('discount_active', $row)) {
-                $batch->fill($this->extractBatchDiscountData($row));
-            }
-
-            if (!empty($row['role_price'])) {
-                $batch->role_price = is_string($row['role_price']) ? $row['role_price'] : json_encode($row['role_price']);
-            } elseif (!$batch->role_price && !empty($mrpPrice) && function_exists('generateRoleBasedPrices')) {
-                $batch->role_price = generateRoleBasedPrices((float) 0);
-            }
-
-            $batch->save();
-
-            if ($firstBatch === null) {
-                $firstBatch = $batch;
-            }
-        }
-
-        if ($totalQty > 0) {
-            $stock->qty = $totalQty;
-        }
-
-        if ($firstBatch !== null) {
-            $stock->mrp_price        = $firstBatch->mrp_price;
-            $stock->product_exp_date  = $firstBatch->product_exp_date;
-            $stock->coa               = $firstBatch->coa;
-        }
-
-        $stock->save();
-        $product->save();
+        $this->dispatchRestockNotifications($product, $restockedVariants);
     }
 
     protected function dispatchRestockNotifications(Product $product, array $restockedVariants): void

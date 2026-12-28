@@ -631,13 +631,28 @@ class MasterPricing
 
     // ----- Batch Master -> live lot ----------------------------------------------------
 
-    /** Copy a Batch Master row's MRP and price lists onto the live lot the shop sells from. */
+    /**
+     * Batch / Lot Master is where a lot is added and changed. Saving a row writes it to the lot the
+     * shop sells from:
+     * - a batch with no lot yet makes the lot: code, months, MRP, stock, COA and price lists;
+     * - a batch that has a lot updates it. A blank month, MRP, price or COA in the master never
+     *   wipes what the lot has.
+     * Stock on a lot that already exists moves by what was typed over what the screen showed
+     * ($master->lotQtyBaseline), so a sale made while the screen was open is kept. With no baseline
+     * the lot's stock is left alone. The master row then shows the lot's stock.
+     */
     public static function pushBatchMasterToLot(BatchMaster $master): bool
     {
         if (!Schema::hasTable('product_batches') || $master->removed_at || !$master->status) {
             return false;
         }
 
+        $stock = \App\Models\ProductStock::query()->find($master->product_stock_id);
+        if (!$stock) {
+            return false;
+        }
+
+        $code = trim((string) $master->batch_code);
         $lot = null;
         if ($master->source_product_batch_id) {
             $lot = \App\Models\ProductBatch::query()
@@ -645,43 +660,128 @@ class MasterPricing
                 ->where('product_stock_id', $master->product_stock_id)
                 ->first();
         }
-        if (!$lot) {
-            $code = strtoupper(trim((string) $master->batch_code));
-            if ($code === '') {
-                return false;
-            }
+        if (!$lot && $code !== '') {
             $lot = \App\Models\ProductBatch::query()
                 ->where('product_stock_id', $master->product_stock_id)
-                ->whereRaw('UPPER(TRIM(batch)) = ?', [$code])
+                ->whereRaw('UPPER(TRIM(batch)) = ?', [strtoupper($code)])
                 ->orderByDesc('id')
                 ->first();
         }
-        if (!$lot) {
+        if (!$lot && $code === '') {
             return false;
         }
 
-        $current = is_array($lot->role_price) ? $lot->role_price : (json_decode((string) $lot->role_price, true) ?: []);
+        $stockBefore = (int) \App\Models\ProductBatch::query()->where('product_stock_id', $stock->id)->sum('qty');
+        $day = fn ($date) => $date ? \Illuminate\Support\Carbon::parse($date)->toDateString() : null;
+        $created = false;
         $changed = false;
-        foreach ($master->rolePrices() as $key => $price) {
-            if (!in_array($key, self::PRICE_LISTS, true) || $price === null || (float) $price <= 0) {
-                continue;
+
+        if (!$lot) {
+            $prices = array_fill_keys(self::PRICE_LISTS, 0);
+            foreach ($master->rolePrices() as $key => $price) {
+                if (in_array($key, self::PRICE_LISTS, true) && $price !== null && (float) $price > 0) {
+                    $prices[$key] = round((float) $price, 4);
+                }
             }
-            if (!isset($current[$key]) || abs((float) $current[$key] - (float) $price) > 0.00001) {
-                $current[$key] = round((float) $price, 4);
+            $lot = new \App\Models\ProductBatch();
+            $lot->product_id = $master->product_id ?: $stock->product_id;
+            $lot->product_stock_id = $stock->id;
+            $lot->batch = $code;
+            $lot->qty = max(0, (int) round((float) $master->qty));
+            $lot->mrp_price = $master->mrp_price;
+            $lot->manufacturing_date = $day($master->manufacturing_date);
+            $lot->product_exp_date = $day($master->expiry_date);
+            $lot->coa = $master->coa ?: null;
+            $lot->role_price = json_encode($prices);
+            $created = true;
+            $changed = true;
+        } else {
+            if ($code !== '' && strtoupper(trim((string) $lot->batch)) !== strtoupper($code)) {
+                $lot->batch = $code;
                 $changed = true;
             }
-        }
-        if ($changed) {
-            $lot->role_price = json_encode($current);
-        }
-        if ($master->mrp_price !== null && (float) $master->mrp_price > 0
-            && abs((float) $lot->mrp_price - (float) $master->mrp_price) > 0.00001) {
-            $lot->mrp_price = $master->mrp_price;
-            $changed = true;
+
+            $current = is_array($lot->role_price) ? $lot->role_price : (json_decode((string) $lot->role_price, true) ?: []);
+            $pricesChanged = false;
+            foreach ($master->rolePrices() as $key => $price) {
+                if (!in_array($key, self::PRICE_LISTS, true) || $price === null || (float) $price <= 0) {
+                    continue;
+                }
+                if (!isset($current[$key]) || abs((float) $current[$key] - (float) $price) > 0.00001) {
+                    $current[$key] = round((float) $price, 4);
+                    $pricesChanged = true;
+                }
+            }
+            if ($pricesChanged) {
+                $lot->role_price = json_encode($current);
+                $changed = true;
+            }
+            if ($master->mrp_price !== null && (float) $master->mrp_price > 0
+                && abs((float) $lot->mrp_price - (float) $master->mrp_price) > 0.00001) {
+                $lot->mrp_price = $master->mrp_price;
+                $changed = true;
+            }
+
+            $mfg = $day($master->manufacturing_date);
+            if ($mfg !== null && $day($lot->manufacturing_date) !== $mfg) {
+                $lot->manufacturing_date = $mfg;
+                $changed = true;
+            }
+            $expiry = $day($master->expiry_date);
+            if ($expiry !== null && $day($lot->product_exp_date) !== $expiry) {
+                $lot->product_exp_date = $expiry;
+                $changed = true;
+            }
+            if ($master->coa && (int) $lot->coa !== (int) $master->coa) {
+                $lot->coa = (int) $master->coa;
+                $changed = true;
+            }
+
+            if ($master->lotQtyBaseline !== null) {
+                $move = (int) round((float) $master->qty - (float) $master->lotQtyBaseline);
+                if ($move !== 0) {
+                    $lot->qty = max(0, (int) $lot->qty + $move);
+                    $changed = true;
+                }
+            }
         }
 
         if ($changed) {
             $lot->save();
+        }
+
+        // The row now belongs to this lot and shows the stock the lot really has.
+        $master->lotQtyBaseline = null;
+        $link = ['qty' => (float) $lot->qty];
+        if (BatchMaster::extendedColumnsReady()) {
+            $link['source_product_batch_id'] = $lot->id;
+        }
+        $master->forceFill($link);
+        if ($master->isDirty()) {
+            $master->saveQuietly();
+        }
+
+        if ($changed) {
+            $lots = \App\Models\ProductBatch::query()->where('product_stock_id', $stock->id)->orderBy('id')->get();
+            $stock->qty = (int) $lots->sum('qty');
+            if ($created && $lots->count() === 1) {
+                // First lot of a new size: the size carries its MRP, expiry and COA, as the product form used to set.
+                $stock->mrp_price = $lot->mrp_price;
+                $stock->product_exp_date = $lot->product_exp_date;
+                $stock->coa = $lot->coa;
+            }
+            $stock->save();
+
+            if ($stockBefore <= 0 && (int) $stock->qty > 0 && $stock->product) {
+                try {
+                    app(\App\Services\ProductStockService::class)->notifyRestocked(
+                        $stock->product,
+                        [trim((string) $stock->variant) !== '' ? $stock->variant : translate('Default')]
+                    );
+                } catch (\Throwable $exception) {
+                    report($exception);
+                }
+            }
         }
 
         return $changed;
