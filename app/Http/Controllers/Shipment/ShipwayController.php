@@ -98,7 +98,7 @@ class ShipwayController extends Controller
 
             // Get dimensions (priority: variant → product → default)
             $stock = (!empty($detail->variation) && $product)
-                ? $product->stocks->where('variant', $detail->variation)->first()
+                ? \App\Support\ShipmentPackage::stockForLine($detail)
                 : null;
 
             $length = (float) ($stock->length ?? $product->length ?? 10);

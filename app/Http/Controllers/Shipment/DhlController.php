@@ -502,7 +502,7 @@ class DhlController extends Controller
             $product = $detail->product;
             $qty = max(1, (int) $detail->quantity);
             $stock = ($product && !empty($detail->variation))
-                ? $product->stocks->where('variant', $detail->variation)->first()
+                ? ShipmentPackage::stockForLine($detail)
                 : null;
             $line = ShipmentPackage::line($stock, $product, $qty);
             $netGrams = is_numeric($stock->weight ?? null) && (float) $stock->weight >= ShipmentPackage::MIN_REAL_WEIGHT_G

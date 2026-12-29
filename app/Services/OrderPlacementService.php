@@ -745,7 +745,7 @@ class OrderPlacementService
     {
         $details = $order->orderDetails()->with('product.stocks.dimensionSheet')->get();
         $totals = \App\Support\ShipmentPackage::netTotals($details->map(fn ($detail) => [
-            \App\Support\ShipmentPackage::stockFor($detail->product, $detail->variation),
+            \App\Support\ShipmentPackage::stockForLine($detail),
             (int) $detail->quantity,
         ]));
         if ($order->net_weight_kg === null) {

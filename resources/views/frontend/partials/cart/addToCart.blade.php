@@ -100,99 +100,9 @@
                     <input type="hidden" name="id" value="{{ $product->id }}">
                     
                     @if($product->digital !=1)
-                        @php
-                            $visibleVariantParts = $product->stocks
-                                ->where('is_hidden', 0)
-                                ->pluck('variant')
-                                ->flatMap(function ($variant) {
-                                    return explode('-', (string) $variant);
-                                })
-                                ->map(function ($part) {
-                                    return strtolower(str_replace(' ', '', trim((string) $part)));
-                                })
-                                ->filter()
-                                ->unique()
-                                ->values();
-                        @endphp
-                        <!-- Product Choice options -->
-                        @if ($product->choice_options != null)
-                            @foreach (json_decode($product->choice_options) as $key => $choice)
-                                @php
-                                    $visibleValues = collect($choice->values)
-                                        ->filter(function ($value) use ($visibleVariantParts) {
-                                            return $visibleVariantParts->contains(strtolower(str_replace(' ', '', trim((string) $value))));
-                                        })
-                                        ->values();
-                                @endphp
-                                @continue($visibleValues->isEmpty())
-
-                                <!--<div class="row no-gutters mt-3">--> <!--old code-->
-                                    <div class="row no-gutters mb-3 @if($key == 1) d-none @endif"> <!--hiding 1st attribute ROLE [by nexgeno]-->
-                                    <div class="col-3">
-                                        <div class="text-secondary fs-14 fw-400 mt-2 ">{{ get_single_attribute_name($choice->attribute_id) }}</div>
-                                    </div>
-                                    <div class="col-9">
-                                        <div class="aiz-radio-inline">
-                                            @foreach ($visibleValues as $key => $value)
-                                            <label class="aiz-megabox pl-0 mr-2 mb-0">
-                                                <!--<input
-                                                    type="radio"
-                                                    name="attribute_id_{{ $choice->attribute_id }}"
-                                                    value="{{ $value }}"
-                                                    @if($key == 0) checked @endif
-                                                >--> <!--old code-->
-                                                <input
-                                                    type="radio"
-                                                    name="attribute_id_{{ $choice->attribute_id }}"
-                                                    value="{{ $value }}"
-                                                    @if($key == 0 || get_user_subtype() == strtolower($value)) checked @endif
-                                                > <!--added user_subtype role condition for role wise price based on session [by nexgeno]--> 
-                                                <span class="aiz-megabox-elem rounded-0 d-flex align-items-center justify-content-center py-1 px-3">
-                                                    {{ $value }}
-                                                </span>
-                                            </label>
-                                            @endforeach
-                                        </div>
-                                    </div>
-                                </div>
-
-                            @endforeach
-                        @endif
-
-                        <!-- Color -->
-                        @if ($product->colors && count(json_decode($product->colors)) > 0)
-                            @php
-                                $visibleColors = collect(json_decode($product->colors))
-                                    ->filter(function ($color) use ($visibleVariantParts) {
-                                        return $visibleVariantParts->contains(strtolower(str_replace(' ', '', get_single_color_name($color))));
-                                    })
-                                    ->values();
-                            @endphp
-                            @if($visibleColors->isNotEmpty())
-                            <div class="row no-gutters mt-3">
-                                <div class="col-3">
-                                    <div class="text-secondary fs-14 fw-400 mt-2">{{ translate('Color')}}</div>
-                                </div>
-                                <div class="col-9">
-                                    <div class="aiz-radio-inline">
-                                        @foreach ($visibleColors as $key => $color)
-                                        <label class="aiz-megabox pl-0 mr-2 mb-0" data-toggle="tooltip" data-title="{{ get_single_color_name($color) }}">
-                                            <input
-                                                type="radio"
-                                                name="color"
-                                                value="{{ get_single_color_name($color) }}"
-                                                @if($key == 0) checked @endif
-                                            >
-                                            <span class="aiz-megabox-elem rounded-0 d-flex align-items-center justify-content-center p-1">
-                                                <span class="size-25px d-inline-block rounded" style="background: {{ $color }};"></span>
-                                            </span>
-                                        </label>
-                                        @endforeach
-                                    </div>
-                                </div>
-                            </div>
-                            @endif
-                        @endif
+                        @include('frontend.partials.variation_picker', [
+                            'sizes' => \App\Services\VariationTree::shopSizes($product),
+                        ])
 
                         <!-- Batch selection (matches product details behaviour) -->
                         <div class="row no-gutters mt-3" id="batch-selection-section" style="display: none;">
@@ -321,12 +231,3 @@
         </div>
     </div>
 </div>
-
-<script type="text/javascript">
-    $('#option-choice-form input').on('change', function () {
-        // Avoid firing when batch_id is updated programmatically
-        if ($(this).attr('name') !== 'batch_id') {
-            getVariantPrice();
-        }
-    });
-</script>

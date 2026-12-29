@@ -644,47 +644,7 @@ margin-left: 42px;
                             <!-- tab Title -->
                             <h5 class="mb-3 pb-3 fs-17 fw-700" style="border-bottom: 1px dashed #e4e5eb;">{{translate('Product price & stock')}}</h5>
                             <div class="w-100">
-                                <!-- Colors -->
-                                <div class="form-group row gutters-5">
-                                    <div class="col-md-3">
-                                        <input type="text" class="form-control" value="{{translate('Colors')}}" disabled>
-                                    </div>
-                                    <div class="col-md-8">
-                                        <select class="form-control aiz-selectpicker" data-live-search="true" data-selected-text-format="count" name="colors[]" id="colors" multiple disabled>
-                                            @foreach (\App\Models\Color::orderBy('name', 'asc')->get() as $key => $color)
-                                            <option  value="{{ $color->code }}" data-content="<span><span class='size-15px d-inline-block mr-2 rounded border' style='background:{{ $color->code }}'></span><span>{{ $color->name }}</span></span>"></option>
-                                            @endforeach
-                                        </select>
-                                    </div>
-                                    <div class="col-md-1">
-                                        <label class="aiz-switch aiz-switch-success mb-0">
-                                            <input value="1" type="checkbox" name="colors_active">
-                                            <span></span>
-                                        </label>
-                                    </div>
-                                </div>
-                                <!-- Attributes -->
-                                <div class="form-group row gutters-5">
-                                    <div class="col-md-3">
-                                        <input type="text" class="form-control" value="{{translate('Attributes')}}" disabled>
-                                    </div>
-                                    <div class="col-md-8">
-                                        <select name="choice_attributes[]" id="choice_attributes" class="form-control aiz-selectpicker" data-selected-text-format="count" data-live-search="true" multiple data-placeholder="{{ translate('Choose Attributes') }}">
-                                            @foreach (\App\Models\Attribute::all() as $key => $attribute)
-                                            <option value="{{ $attribute->id }}">{{ $attribute->getTranslation('name') }}</option>
-                                            @endforeach
-                                        </select>
-                                    </div>
-                                </div>
-                                <div>
-                                    <p>{{ translate('Choose the attributes of this product and then input values of each attribute') }}</p>
-                                    <br>
-                                </div>
-
-                                <!-- choice options -->
-                                <div class="customer_choice_options mb-4" id="customer_choice_options">
-
-                                </div>
+                                @include('backend.product.products.partials.variation_tree', ['product' => null])
 
                                 <!-- Unit price -->
                                 <div class="form-group row d-none">
@@ -1128,104 +1088,31 @@ margin-left: 42px;
         }
     });
 
-    function add_more_customer_choice_option(i, name){
-        $.ajax({
-            headers: {
-                'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
-            },
-            type:"POST",
-            url:'{{ route('products.add-more-choice-option') }}',
-            data:{
-               attribute_id: i
-            },
-            success: function(data) {
-                var obj = JSON.parse(data);
-                $('#customer_choice_options').append('\
-                <div class="form-group row">\
-                    <div class="col-md-3">\
-                        <input type="hidden" name="choice_no[]" value="'+i+'">\
-                        <input type="text" class="form-control" name="choice[]" value="'+name+'" placeholder="{{ translate('Choice Title') }}" readonly>\
-                    </div>\
-                    <div class="col-md-8">\
-                        <select class="form-control aiz-selectpicker attribute_choice" data-live-search="true" name="choice_options_'+ i +'[]" data-selected-text-format="count" multiple>\
-                            '+obj+'\
-                        </select>\
-                    </div>\
-                </div>');
-                AIZ.plugins.bootstrapSelect('refresh');
-           }
-       });
+    var skuRequest = 0;
 
-
-    }
-
-    $('input[name="colors_active"]').on('change', function() {
-        if(!$('input[name="colors_active"]').is(':checked')) {
-            $('#colors').prop('disabled', true);
-            AIZ.plugins.bootstrapSelect('refresh');
-        }
-        else {
-            $('#colors').prop('disabled', false);
-            AIZ.plugins.bootstrapSelect('refresh');
-        }
-        update_sku();
-    });
-
-    $(document).on("change", ".attribute_choice",function() {
-        update_sku();
-    });
-
-    $('#colors').on('change', function() {
-        update_sku();
-    });
-
-    $('input[name="unit_price"]').on('keyup', function() {
-        update_sku();
-    });
-
-    $('input[name="name"]').on('keyup', function() {
-        update_sku();
-    });
-
-    function delete_row(em){
-        $(em).closest('.form-group row').remove();
-        update_sku();
-    }
-
-    function delete_variant(em){
-        $(em).closest('.variant').remove();
-    }
-
+    // The size cards for the variation tree. A slow, older answer never replaces a newer one.
     function update_sku(){
+        var request = ++skuRequest;
+        window.variationSizesLoading = true;
         $.ajax({
            type:"POST",
            url:'{{ route('products.sku_combination') }}',
            data:$('#choice_form').serialize(),
            success: function(data) {
+                if (request !== skuRequest) return;
                 $('#sku_combination').html(data);
+                variationSizesLoaded();
                 AIZ.uploader.previewGenerate();
-                AIZ.plugins.sectionFooTable('#sku_combination');
-                if (data.trim().length > 1) {
-                //    $('#show-hide-div').hide();
-                //     // Remove 'required' from all input fields inside
-                //     $('#show-hide-div').find('input').removeAttr('required');
-                }
-                else {
-                    // $('#show-hide-div').show();
-                    // // Add 'required' back to the necessary fields
-                    // $('#show-hide-div').find('input[name="current_stock"]').attr('required', 'required');
-                }
+           },
+           complete: function () {
+                if (request === skuRequest) window.variationSizesLoading = false;
            }
        });
     }
 
-    $('#choice_attributes').on('change', function() {
-        $('#customer_choice_options').html(null);
-        $.each($("#choice_attributes option:selected"), function(){
-            add_more_customer_choice_option($(this).val(), $(this).text());
-        });
-
-        update_sku();
+    $(document).ready(function () {
+        initVariationTree(update_sku);
+        if ($('#variation_tree').val()) update_sku();
     });
 
     function fq_bought_product_selection_type(){
@@ -1546,31 +1433,6 @@ $(document).ready(function () {
             e.preventDefault();
             AIZ.plugins.notify("danger", "Please select the Same Product Category.");
             return false;
-        }
-
-        // 4. Colors validation
-        const colorsActive = $('[name="colors_active"]').is(":checked");
-        if (colorsActive) {
-            const selectedColors = $("#colors").val() || [];
-            if (selectedColors.length === 0) {
-                e.preventDefault();
-                AIZ.plugins.notify("danger", "Please select at least one color.");
-
-                // Open tab and scroll to color select
-                const $tab = $('a[data-target="#price_and_stocks"], a[href="#price_and_stocks"], button[data-bs-target="#price_and_stocks"]');
-                if ($tab.length) {
-                    try { $tab.first().tab("show"); } catch (err) { $tab.first().trigger("click"); }
-                }
-                setTimeout(function () {
-                    const $colors = $("#colors");
-                    if ($colors.length) {
-                        $("html,body").animate({ scrollTop: $colors.offset().top - 120 }, 350);
-                        try { $colors.focus(); } catch (e) {}
-                    }
-                }, 250);
-
-                return false;
-            }
         }
 
         // Custom required field validation for all fields

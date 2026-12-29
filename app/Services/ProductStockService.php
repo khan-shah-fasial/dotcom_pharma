@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use AizPackages\CombinationGenerate\Services\CombinationService;
+use App\Models\Cart;
 use App\Models\ProductStock;
 use App\Utility\ProductUtility;
 use App\Models\Product;
@@ -11,6 +12,7 @@ use App\Models\NotificationType;
 use App\Models\User;
 use App\Notifications\ProductRestockNotification;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 class ProductStockService
@@ -344,6 +346,74 @@ class ProductStockService
         if (!empty($restockedVariants)) {
             $this->dispatchRestockNotifications($product, $restockedVariants);
         }
+    }
+
+    /**
+     * Save the sizes of a product from its variation tree (VariationTree::parse). Only these sizes
+     * are written: nothing is multiplied out, and a saved size is never removed.
+     */
+    public function saveTree(array $leaves, Product $product): void
+    {
+        DB::transaction(function () use ($leaves, $product) {
+            foreach ($leaves as $leaf) {
+                $stock = $leaf['stock_id'] !== null
+                    ? ProductStock::where('product_id', $product->id)->lockForUpdate()->findOrFail($leaf['stock_id'])
+                    : new ProductStock(['product_id' => $product->id]);
+
+                if ($leaf['extended']) {
+                    $this->moveCartLines($stock, $leaf);
+                }
+                $stock->product_id = $product->id;
+                $stock->variant = $leaf['variant'];
+                $stock->id_variant = $leaf['id_variant'];
+                // No card for this size in the post: its hide switch was never shown, so it stays as it is.
+                if ($leaf['path'] !== [] && request()->has('sku_' . $leaf['key'])) {
+                    $stock->is_hidden = (int) (bool) request()->input('is_hidden_' . $leaf['key'], 0);
+                }
+
+                $sku = trim((string) request()->input('sku_' . $leaf['key']));
+                if ($stock->is_hidden) {
+                    $stock->sku = '-';
+                } elseif ($sku !== '') {
+                    // A saved SKU can be replaced, and it cannot be cleared.
+                    $stock->sku = $sku;
+                }
+                $image = request()->input('img_' . $leaf['key']);
+                if ($image !== null && $image !== '') {
+                    $stock->image = $image;
+                }
+                $stock->save();
+            }
+
+            if (array_filter(array_column($leaves, 'path')) !== []) {
+                $product->variant_product = 1;
+            }
+            if ($product->wasRecentlyCreated) {
+                // It has no lot yet, so it has no stock and no price to sell at.
+                $product->published = 0;
+            }
+            $product->save();
+        });
+        $product->unsetRelation('stocks');
+    }
+
+    /** A saved size got a level below it: its cart lines follow it to the new name. */
+    private function moveCartLines(ProductStock $stock, array $leaf): void
+    {
+        Cart::where('product_id', $stock->product_id)
+            ->where(function ($query) use ($stock) {
+                if ($stock->id_variant) {
+                    $query->where('id_variant', $stock->id_variant)
+                        ->orWhere(fn ($q) => $q->whereNull('id_variant')->where('variation', $stock->variant));
+                } else {
+                    $query->where('variation', (string) $stock->variant);
+                    if ((string) $stock->variant === '') {
+                        $query->orWhereNull('variation');
+                    }
+                }
+            })
+            ->where(fn ($query) => $query->whereNull('batch_id')->orWhereIn('batch_id', $stock->batches()->pluck('id')))
+            ->update(['variation' => $leaf['variant'], 'id_variant' => $leaf['id_variant']]);
     }
 
     /** Stock now arrives through Batch / Lot Master, which calls this when a size is back in stock. */

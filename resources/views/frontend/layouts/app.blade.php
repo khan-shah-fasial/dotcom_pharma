@@ -940,7 +940,8 @@
             });
         }
 
-        $('#option-choice-form input').on('change', function(){
+        // On the document, so it also covers levels the variation picker draws later.
+        $(document).on('change', '#option-choice-form input', function(){
             // Don't trigger if batch_id field changed (batch selection handled separately)
             if ($(this).attr('name') === 'batch_id') {
                 return;

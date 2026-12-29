@@ -26,10 +26,12 @@ use App\Services\ProductService;
 use App\Services\ProductTaxService;
 use App\Services\ProductFlashDealService;
 use App\Services\ProductStockService;
+use App\Services\VariationTree;
 use App\Services\FrequentlyBoughtProductService;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Redirect;
 use Illuminate\Support\Facades\URL;
+use InvalidArgumentException;
 
 use App\Exports\ProductStocksExport;
 use Maatwebsite\Excel\Facades\Excel;
@@ -655,6 +657,12 @@ class ProductController extends Controller
      */
     public function store(ProductRequest $request)
     {
+        try {
+            $leaves = $this->postedLeaves($request);
+        } catch (InvalidArgumentException $exception) {
+            flash($exception->getMessage())->error();
+            return back()->withInput();
+        }
 
         if ($request->has('choice_no')) {
             foreach ($request->input('choice_no') as $choiceNo) {
@@ -706,35 +714,39 @@ class ProductController extends Controller
         ]), $product);
 
         //Product Stock
-        $this->productStockService->store($request->only([
-            'colors_active',
-            'colors',
-            'choice_no',
-            'unit_price',
-            'mrp_price',
-            'sku',
-            'current_stock',
-            'length',
-            'width',
-            'height',
-            'weight',
-            'count',
-            'min_qty',
-            'scheme',
-            'product_exp_date',
-            'qty_per_piece',
-            'qty_per_buffer_box',
-            'total_qty_per_case',
-            'weight_buffer_box',
-            'weight_case',
-            'buffer_length',
-            'buffer_width',
-            'buffer_height',
-            'case_length',
-            'case_width',
-            'case_height',
-            'product_id'
-        ]), $product);
+        if ($leaves !== null) {
+            $this->productStockService->saveTree($leaves, $product);
+        } else {
+            $this->productStockService->store($request->only([
+                'colors_active',
+                'colors',
+                'choice_no',
+                'unit_price',
+                'mrp_price',
+                'sku',
+                'current_stock',
+                'length',
+                'width',
+                'height',
+                'weight',
+                'count',
+                'min_qty',
+                'scheme',
+                'product_exp_date',
+                'qty_per_piece',
+                'qty_per_buffer_box',
+                'total_qty_per_case',
+                'weight_buffer_box',
+                'weight_case',
+                'buffer_length',
+                'buffer_width',
+                'buffer_height',
+                'case_length',
+                'case_width',
+                'case_height',
+                'product_id'
+            ]), $product);
+        }
 
         // Frequently Bought Products
         $this->frequentlyBoughtProductService->store($request->only([
@@ -842,6 +854,13 @@ class ProductController extends Controller
     {
         $request->merge(['lang' => fallback_lang($request->input('lang'))]);
 
+        try {
+            $leaves = $this->postedLeaves($request, $product);
+        } catch (InvalidArgumentException $exception) {
+            flash($exception->getMessage())->error();
+            return back()->withInput();
+        }
+
         if ($request->has('choice_no')) {
             foreach ($request->input('choice_no') as $choiceNo) {
                 $choiceOptionsKey = 'choice_options_' . $choiceNo;
@@ -875,7 +894,9 @@ class ProductController extends Controller
 
 
 
-        if ($request->has('reset_variant_prices') && !$product->stocks()->exists()) {
+        if ($leaves !== null) {
+            $this->productStockService->saveTree($leaves, $product);
+        } elseif ($request->has('reset_variant_prices') && !$product->stocks()->exists()) {
 
             // Delete product batches linked to stocks, then product stock
             $stockIds = $product->stocks()->pluck('id');
@@ -1192,8 +1213,51 @@ class ProductController extends Controller
         return 1;
     }
 
+    /**
+     * The sizes from the product form's variation tree, checked against the masters. Null when the
+     * form sent no tree. The product's own colors, attributes and values are put on the request.
+     */
+    private function postedLeaves(Request $request, ?Product $product = null): ?array
+    {
+        if (!$request->filled('variation_tree')) {
+            return null;
+        }
+
+        $leaves = VariationTree::parse($request->input('variation_tree'), $product);
+        if ($leaves === null) {
+            return null;
+        }
+        foreach ($leaves as $leaf) {
+            $sku = trim((string) $request->input('sku_' . $leaf['key']));
+            if ($leaf['stock_id'] === null && !$request->boolean('is_hidden_' . $leaf['key']) && in_array($sku, ['', '-'], true)) {
+                throw new InvalidArgumentException(translate('Enter the SKU of') . ' ' . $leaf['variant']);
+            }
+        }
+        $request->merge(VariationTree::choices($leaves, $product));
+
+        return $leaves;
+    }
+
+    /** The size cards under the variation tree, for the add and the edit product page. */
+    private function variationSizes(Request $request, ?Product $product = null)
+    {
+        $leaves = [];
+        $error = null;
+        try {
+            $leaves = VariationTree::parse($request->input('variation_tree'), $product) ?? [];
+        } catch (InvalidArgumentException $exception) {
+            $error = $exception->getMessage();
+        }
+
+        return view('backend.product.products.partials.variation_sizes', compact('leaves', 'error', 'product'));
+    }
+
     public function sku_combination(Request $request)
     {
+        if ($request->filled('variation_tree')) {
+            return $this->variationSizes($request);
+        }
+
         $options = array();
         if ($request->has('colors_active') && $request->has('colors') && count($request->colors) > 0) {
             $colors_active = 1;
@@ -1227,6 +1291,9 @@ class ProductController extends Controller
     public function sku_combination_edit(Request $request)
     {
         $product = Product::findOrFail($request->id);
+        if ($request->filled('variation_tree')) {
+            return $this->variationSizes($request, $product);
+        }
 
         $options = array();
         if ($request->has('colors_active') && $request->has('colors') && count($request->colors) > 0) {

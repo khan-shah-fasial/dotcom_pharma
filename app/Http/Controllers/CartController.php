@@ -13,6 +13,7 @@ use App\Models\Country;
 use App\Models\Coupon;
 use App\Models\ProductBatch;
 use Auth;
+use App\Services\VariationTree;
 use App\Utility\CartUtility;
 use Session;
 use Cookie;
@@ -183,7 +184,13 @@ class CartController extends Controller
         //check the color enabled or disabled for the product
         $cartVariantData = CartUtility::create_cart_variant_data($product, $request->all());
         $str = $cartVariantData['variant'];
-        $product_stock = $product->stocks()->where('variant', $str)->where('is_hidden', 0)->first();
+        // The picker sends the exact size; its text is only for older pages that do not.
+        $product_stock = VariationTree::requestedSize($product, $request);
+        if ($product_stock) {
+            $str = $product_stock->variant;
+        } elseif ($product_stock === null) {
+            $product_stock = $product->stocks()->where('variant', $str)->where('is_hidden', 0)->first();
+        }
         if (!$product_stock) {
             return array(
                 'status' => 0,

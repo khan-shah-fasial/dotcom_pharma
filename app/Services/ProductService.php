@@ -116,7 +116,8 @@ class ProductService
             $colors = json_encode($collection['colors']);
         }
 
-        $options = ProductUtility::get_attribute_options($collection);
+        // A posted variation tree names its sizes itself: nothing to multiply out.
+        $options = $collection->pull('variation_leaves') ? [] : ProductUtility::get_attribute_options($collection);
 
         $combinations = (new CombinationService())->generate_combination($options);
         
@@ -343,7 +344,8 @@ class ProductService
             $colors = json_encode($collection['colors']);
         }
 
-        $options = ProductUtility::get_attribute_options($collection);
+        // A posted variation tree names its sizes itself: nothing to multiply out.
+        $options = $collection->pull('variation_leaves') ? [] : ProductUtility::get_attribute_options($collection);
 
         $combinations = (new CombinationService())->generate_combination($options);
         if (count($combinations) > 0) {

@@ -33,9 +33,7 @@ trait BuildsShipmentPackages
                 continue;
             }
 
-            $stock = !empty($detail->variation)
-                ? $product->stocks->where('variant', $detail->variation)->first()
-                : null;
+            $stock = !empty($detail->variation) ? ShipmentPackage::stockForLine($detail) : null;
 
             $lines[] = ShipmentPackage::line($stock, $product, $qty);
         }

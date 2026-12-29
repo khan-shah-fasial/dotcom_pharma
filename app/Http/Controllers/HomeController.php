@@ -1115,9 +1115,13 @@ class HomeController extends Controller
             }
         }
 
-        $product_stock = $product
-            ? $product->stocks()->where('variant', $str)->where('is_hidden', 0)->first()
-            : null;
+        // The picker sends the exact size; its text is only for older pages that do not.
+        $product_stock = $product ? \App\Services\VariationTree::requestedSize($product, $request) : null;
+        if ($product_stock) {
+            $str = $product_stock->variant;
+        } elseif ($product && $product_stock === null) {
+            $product_stock = $product->stocks()->where('variant', $str)->where('is_hidden', 0)->first();
+        }
 
         // If variant is missing/hidden, return a consistent "out of stock" payload
         if (!$product || !$product_stock) {
@@ -1457,6 +1461,8 @@ class HomeController extends Controller
         $product->load(['stocks' => function($q) {
             $q->where('is_hidden', 0)->with('batches');
         }]);
+        // Only sizes the picker can show: an old size outside the tree cannot be picked.
+        $pickable = \App\Services\VariationTree::fromProduct($product, true)['paths'];
 
         $lowestPrice = null;
         $lowestPriceVariant = null;
@@ -1465,7 +1471,7 @@ class HomeController extends Controller
         $lowestHasBatchOffer = false;
 
         foreach ($product->stocks as $stock) {
-            if ($stock->is_hidden) {
+            if ($stock->is_hidden || !isset($pickable[$stock->id])) {
                 continue;
             }
 
@@ -1488,16 +1494,13 @@ class HomeController extends Controller
             ]);
         }
 
-        // Parse variant string to get selection data
-        $variantSelectionData = parseVariantForSelection($lowestPriceVariantString, $product);
-
         return response()->json([
             'success' => true,
             'variant' => $lowestPriceVariantString,
             'batch_id' => $lowestPriceBatchId,
             'price' => $lowestPrice,
             'has_batch_offer' => $lowestHasBatchOffer,
-            'selection_data' => $variantSelectionData
+            'product_stock_id' => $lowestPriceVariant->id,
         ]);
     }
 

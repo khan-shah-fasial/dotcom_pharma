@@ -120,7 +120,8 @@ class ProductFormBatchMasterOnlyTest extends TestCase
                 unset($form[$key]);
             }
         }
-        unset($form['_method'], $form['id'], $form['lang'], $form['slug']);
+        // No tree in the post: the older choice lists still save (seller screens use them).
+        unset($form['_method'], $form['id'], $form['lang'], $form['slug'], $form['variation_tree']);
         $name = 'QA Batch Master Only ' . uniqid();
         $post = array_replace($form, [
             'name' => $name,

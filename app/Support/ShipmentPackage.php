@@ -62,6 +62,15 @@ class ShipmentPackage
         return $product->stocks->first(fn ($stock) => (string) $stock->variant === (string) $variation);
     }
 
+    /**
+     * The size an order line sold. When the size has since got a new name (a level was added below
+     * it), the line keeps the name the customer bought, and its lot still points to the size.
+     */
+    public static function stockForLine($detail)
+    {
+        return static::stockFor($detail->product, $detail->variation) ?? $detail->batch?->stock;
+    }
+
     /** Net weight of one piece in kg from the master, or null when it holds no usable weight. */
     public static function pieceNetKg($stock): ?float
     {

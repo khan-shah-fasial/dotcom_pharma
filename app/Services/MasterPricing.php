@@ -253,14 +253,15 @@ class MasterPricing
      *
      * @return array<int, array<string, string|int>>
      */
-    public static function offersForProduct($product): array
+    public static function offersForProduct($product, $onlyStock = null): array
     {
         $offers = [];
+        $stocks = $onlyStock ? collect([$onlyStock]) : $product->stocks;
         foreach (self::activeRows() as $row) {
             $sheet = $row->sheetPayload();
             $scopeRole = trim((string) ($sheet['scope_role'] ?? ''));
             $variants = [];
-            foreach ($product->stocks as $stock) {
+            foreach ($stocks as $stock) {
                 foreach ($stock->batches->isEmpty() ? [null] : $stock->batches as $batch) {
                     if (self::covers($row, $product, $stock, $batch, (int) $row->customer_id, $scopeRole)) {
                         $label = trim((string) $stock->variant) ?: translate('This product');
@@ -274,7 +275,7 @@ class MasterPricing
                 continue;
             }
             $variants = array_values(array_unique($variants));
-            if ($row->discount_type !== 'batchwise' && count($variants) > 1 && count($variants) === $product->stocks->count()) {
+            if ($row->discount_type !== 'batchwise' && count($variants) > 1 && count($variants) === $stocks->count()) {
                 $variants = [translate('All variants')];
             }
 
@@ -290,6 +291,7 @@ class MasterPricing
                 $offers[] = [
                     'id' => (int) $row->id,
                     'code' => (string) $row->discount_code,
+                    'kind' => (string) $row->discount_type,
                     'type' => $row->discountTypeLabel(),
                     'applies_to' => implode(', ', $variants),
                     'price_list' => $role === '' ? translate('All') : (DiscountMaster::ROLE_KEYS[$role] ?? $role),
@@ -302,6 +304,79 @@ class MasterPricing
         }
 
         return $offers;
+    }
+
+    /**
+     * Every Discount Master offer on one size today, free goods included, for the view-only box on
+     * its card in the product form. Same lines as offersForProduct().
+     */
+    public static function offersForStock($product, $stock): array
+    {
+        $offers = self::offersForProduct($product, $stock);
+        foreach (self::activeRows(['schemewise']) as $row) {
+            $sheet = $row->sheetPayload();
+            $scopeRole = trim((string) ($sheet['scope_role'] ?? ''));
+            if (!self::covers($row, $product, $stock, null, (int) $row->customer_id, $scopeRole)) {
+                continue;
+            }
+            $label = trim((string) $stock->variant) ?: translate('This product');
+            if ($row->batch_id || array_filter((array) ($sheet['batch_ids'] ?? []))) {
+                $lots = $stock->batches->filter(fn ($batch) => self::matchesBatch($row, $sheet, $batch));
+                if ($lots->isEmpty()) {
+                    continue;
+                }
+                $label .= ' (' . translate('Batch') . ' ' . $lots->map(fn ($batch) => $batch->batch ?: '-')->implode(', ') . ')';
+            }
+            foreach (self::slabsOf($row) as $slab) {
+                $buy = (float) ($slab['qty'] ?? 0);
+                $free = (int) floor((float) ($slab['free_qty'] ?? 0));
+                if ($buy <= 0 || $free <= 0) {
+                    continue;
+                }
+                $role = $slab['role'] ?: $scopeRole;
+                $offers[] = [
+                    'id' => (int) $row->id,
+                    'code' => (string) $row->discount_code,
+                    'kind' => 'schemewise',
+                    'type' => $row->discountTypeLabel(),
+                    'applies_to' => $label,
+                    'price_list' => $role === '' ? translate('All') : (DiscountMaster::ROLE_KEYS[$role] ?? $role),
+                    'customer' => $row->customer_id ? $row->customerDisplayName() : '',
+                    'quantity' => ($buy + 0) . '+',
+                    'discount' => translate('Buy') . ' ' . ($buy + 0) . ', ' . translate('get') . ' ' . $free . ' ' . translate('free'),
+                    'dates' => (optional($row->from_date)->format('d-m-Y') ?: '-') . ' ' . translate('to') . ' ' . (optional($row->to_date)->format('d-m-Y') ?: '-'),
+                ];
+            }
+        }
+
+        return $offers;
+    }
+
+    /**
+     * The price lists Batch / Lot Master holds for one size, one line per lot, for the view-only
+     * table in the product form. A price the master left blank (or at 0) is null, never a guess.
+     *
+     * @return array<int, array{batch: string, expired: bool, mrp: ?float, prices: array<string, ?float>}>
+     */
+    public static function priceTable($stock): array
+    {
+        $price = fn ($value) => is_numeric($value) && (float) $value > 0 ? (float) $value : null;
+        $table = [];
+        foreach ($stock->batches->sortBy('id') as $batch) {
+            $saved = is_string($batch->role_price) ? json_decode($batch->role_price, true) : $batch->role_price;
+            $prices = [];
+            foreach (self::PRICE_LISTS as $list) {
+                $prices[$list] = $price(((array) $saved)[$list] ?? null);
+            }
+            $table[] = [
+                'batch' => trim((string) $batch->batch),
+                'expired' => is_batch_expired($batch),
+                'mrp' => $price($batch->mrp_price),
+                'prices' => $prices,
+            ];
+        }
+
+        return $table;
     }
 
     /**
