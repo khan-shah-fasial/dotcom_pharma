@@ -236,6 +236,11 @@
             if (!isEdit) {
                 var $actions = $('<div class="text-right mb-2"></div>');
                 $actions.append($('<button type="button" class="btn btn-soft-primary btn-sm bm-edit-live-lot"></button>').text('{{ translate('Edit') }}'));
+                @can('delete_batch_master')
+                    $actions.append($('<button type="button" class="btn btn-soft-danger btn-sm ml-2 bm-delete"></button>')
+                        .attr({ 'data-url': '{{ route('batch_masters.lots.destroy', ':lot') }}'.replace(':lot', lot.id), 'data-code': lot.batch })
+                        .text('{{ translate('Delete') }}'));
+                @endcan
                 $block.append($actions);
             }
             var $readonly = $('<div class="bm-live-readonly"></div>');
@@ -489,6 +494,7 @@
         if (companyOptions) {
             $tr.find('.company-select').html(companyOptions);
         }
+        $tr.find('.bm-remove-row').remove(); // Close and Delete above do this for a live lot
         fillRow($tr, liveLotRow(lot));
         if (!showPurchaseRate) {
             $tr.find('.rate-input').val('').removeAttr('data-name').prop('readonly', true).attr('placeholder', '••••');
@@ -539,6 +545,36 @@
             AIZ.plugins.notify('danger', message);
         });
     });
+
+    $('#batch-rows-body').on('click', '.bm-remove-row', function () {
+        $(this).closest('tr').remove();
+        renumber();
+        refreshAmounts();
+    });
+    $('#live-lots-blocks').on('bm:deleted', '.bm-live-lot', function () {
+        var id = String(($(this).data('lot') || {}).id || '');
+        $(this).remove();
+        // The same batch may also sit in the rows above after a failed save.
+        $('#batch-rows-body tr').filter(function () {
+            return id !== '' && $(this).find('[data-name="source_product_batch_id"]').val() === id;
+        }).remove();
+        if (!$('#live-lots-blocks .bm-live-lot').length) {
+            renderLots([]);
+        }
+        renumber();
+    });
+    if (!isEdit) {
+        // Rows the page came with get the same numbering as added ones, so removing one never mixes two rows up.
+        $('#batch-rows-body [name^="rows["]').each(function () {
+            $(this).attr('data-name', this.name.replace(/^rows\[\d+\]\[(.+)\]$/, '$1'));
+        });
+        $('#batch-master-form').on('submit', function (e) {
+            if (!entryRows().length) {
+                e.preventDefault();
+                AIZ.plugins.notify('warning', '{{ translate('Add at least one batch row.') }}');
+            }
+        });
+    }
 
     refreshAmounts();
     filterCompanySelects();

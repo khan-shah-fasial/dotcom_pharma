@@ -133,4 +133,50 @@ class LocationUtility
             $session->put('langcode', $language->app_lang_code ?: $language->code);
         }
     }
+
+    /**
+     * The customer's own choice, kept apart from the session. Every request writes the whole session
+     * back when it ends, so a slow one that started before a country change can put the old country
+     * back. Only the picker writes this cookie, so the next request always sees the latest choice.
+     */
+    public const CHOICE_COOKIE = 'location_choice';
+
+    /** Applies a choice made in the picker. Returns the cookie value, or null if the country is not on offer. */
+    public static function choose(Session $session, int $countryId, ?string $currencyCode, ?string $locale, float $chosenAt): ?string
+    {
+        $country = Country::query()->isEnabled()->with(['defaultCurrency', 'defaultLanguage'])->find($countryId);
+        if (!$country) {
+            return null;
+        }
+
+        $currency = $currencyCode
+            ? Currency::where('code', $currencyCode)
+                ->where(function ($query) {
+                    $query->where('status', 1)->orWhere('code', 'CNY');
+                })
+                ->first()
+            : null;
+        $currency = $currency ?: self::resolveCurrencyForCountry($country);
+
+        $language = $locale ? Language::where('code', $locale)->where('status', 1)->first() : null;
+        $language = $language ?: self::resolveLanguageForCountry($country);
+
+        self::applyToSession($session, $country, $currency, $language);
+        $session->put('location_override', true);
+        $session->put('location_chosen_at', $chosenAt);
+
+        return implode('|', [sprintf('%.6F', $chosenAt), $country->id, optional($currency)->code, optional($language)->code]);
+    }
+
+    /** Puts the choice back if the session holds an older one. The cookie is plain text, so it is checked like a form. */
+    public static function restoreChoice(Session $session, $cookie): void
+    {
+        if (!is_string($cookie) || !preg_match('/^(\d{1,12}\.\d{6})\|(\d{1,9})\|([A-Za-z]{0,20})\|([\w-]{0,20})$/', $cookie, $part)) {
+            return;
+        }
+
+        if ((float) $part[1] > (float) $session->get('location_chosen_at')) {
+            self::choose($session, (int) $part[2], $part[3], $part[4], (float) $part[1]);
+        }
+    }
 }

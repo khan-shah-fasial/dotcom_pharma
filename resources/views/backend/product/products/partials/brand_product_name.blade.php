@@ -9,7 +9,7 @@
 <div class="form-group row">
     <label class="col-xxl-3 col-from-label fs-13" for="brand_product_name_choice">{{ translate('Brand Name/Product Name') }} <span class="text-danger h5">*</span></label>
     <div class="col-xxl-9">
-        <select class="form-control aiz-selectpicker" id="brand_product_name_choice" data-live-search="true">
+        <select class="form-control aiz-selectpicker" id="brand_product_name_choice" data-live-search="true" required>
             <option value="">{{ translate('Select Brand Name') }}</option>
             @foreach ($brandsForName as $brandOption)
                 <option value="{{ $brandOption->getTranslation('name') }}" data-brand-id="{{ $brandOption->id }}" @selected($matchedBrand && $matchedBrand->id === $brandOption->id)>
@@ -18,7 +18,7 @@
             @endforeach
             <option value="__not_in_list__" @selected($nameNotInList)>{{ translate('Not In List') }}</option>
         </select>
-        <input type="text" id="product_name_manual" class="form-control mt-2 @error('name') is-invalid @enderror {{ $nameNotInList || $productName === '' ? '' : 'd-none' }}" name="name" value="{{ $productName }}" placeholder="{{ translate('Brand Name/Product Name') }}" onchange="update_sku()" required>
+        <input type="text" id="product_name_manual" class="form-control mt-2 @error('name') is-invalid @enderror {{ $nameNotInList ? '' : 'd-none' }}" name="name" value="{{ $productName }}" placeholder="{{ translate('Brand Name/Product Name') }}" onchange="update_sku()" @required($nameNotInList)>
         <small class="text-muted">{{ translate('Choose a brand name, or Not In List to type a name that is not in All Brands.') }}</small>
         @error('name') <span class="text-danger small d-block">{{ $message }}</span> @enderror
     </div>
@@ -32,12 +32,15 @@
         }
         function applyChoice() {
             var selected = choice.options[choice.selectedIndex];
-            if (!selected || selected.value === '' || selected.value === '__not_in_list__') {
-                input.classList.remove('d-none');
+            var value = selected ? selected.value : '';
+            var typing = value === '__not_in_list__';
+            // A hidden box cannot be required: the browser would stop the save without saying why.
+            input.classList.toggle('d-none', !typing);
+            input.required = typing;
+            if (typing) {
                 return;
             }
-            input.value = selected.value;
-            input.classList.add('d-none');
+            input.value = value;
             var brandSelect = document.getElementById('brand_id');
             var brandId = selected.getAttribute('data-brand-id');
             if (brandSelect && brandId) {

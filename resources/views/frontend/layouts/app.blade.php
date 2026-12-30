@@ -233,6 +233,22 @@
 
 </head>
 <body>
+    <style>
+        .picker-opening { opacity: .6; cursor: progress; }
+    </style>
+    <script>
+        // A tap on the country picker before the page's scripts are ready is kept, and done once they are.
+        window.countryPicker = { ready: false, tapped: null };
+        document.addEventListener('click', function (event) {
+            var button = !window.countryPicker.ready && event.target.closest
+                && event.target.closest('[data-target="#languageCurrencyModal"], #defaultEnglishLanguageBtn');
+            if (!button) return;
+            event.preventDefault();
+            event.stopPropagation();
+            window.countryPicker.tapped = button;
+            button.classList.add('picker-opening');
+        }, true);
+    </script>
     <!-- aiz-main-wrapper -->
     <div class="aiz-main-wrapper d-flex flex-column bg-white">
         @php
@@ -662,6 +678,7 @@
                         </option>
                     @endforeach
                     </select>
+                    <small id="countryCurrencyNote" class="text-muted d-none">This country has no currency set yet. Prices show in the currency selected here.</small>
                 </div>
                 @endif
             </div>
@@ -3062,16 +3079,19 @@ function scrollTabs(direction) {
     var currentLocale = $lang.val();
     var currentCurrency = $cur.val();
     var fallbackLocale = @json(env('DEFAULT_LANGUAGE', 'en'));
+    // A country with no currency gets the shop's own one, not the last country's.
+    var systemCurrencyCode = @json(optional(get_system_default_currency())->code);
 
     var langPreferred = force
       ? [defaultLocale, currentLocale, fallbackLocale, 'en']
       : [currentLocale, defaultLocale, fallbackLocale, 'en'];
     var curPreferred = force
-      ? [defaultCurrencyCode, currentCurrency, 'USD', 'CNY']
+      ? [defaultCurrencyCode, systemCurrencyCode, currentCurrency, 'USD', 'CNY']
       : [currentCurrency, defaultCurrencyCode, 'USD', 'CNY'];
 
     rebuildSelectOptions($lang, getAllowedLanguageValues($opt), langPreferred);
     rebuildSelectOptions($cur, getAllowedCurrencyValues($opt), curPreferred);
+    $('#countryCurrencyNote').toggleClass('d-none', !!defaultCurrencyCode);
   }
 
   // ---- Save handler ----
@@ -3189,8 +3209,8 @@ function scrollTabs(direction) {
     initialLocale = $('#languageDropdown').val();
     initialCurrencyCode = $('#currencyDropdown').val();
 
-    // Select2 inside Bootstrap modals can break if initialized while hidden; re-init on open.
-    $('#languageCurrencyModal').on('shown.bs.modal', function () {
+    // Before the opening animation, not after it: rebuilding the lists then would close one already tapped.
+    $('#languageCurrencyModal').on('show.bs.modal', function () {
       initSelect2();
       applyCountryDefaultsFromSelection(false);
       updateNavFromSelections();
@@ -3207,6 +3227,12 @@ function scrollTabs(direction) {
 
     if (window.googleTranslateReady) {
       applySavedGoogleTranslation();
+    }
+
+    window.countryPicker.ready = true;
+    if (window.countryPicker.tapped) {
+      window.countryPicker.tapped.classList.remove('picker-opening');
+      window.countryPicker.tapped.click();
     }
   });
 

@@ -103,6 +103,7 @@
                         @include('frontend.partials.variation_picker', [
                             'sizes' => \App\Services\VariationTree::shopSizes($product),
                         ])
+                        @include('frontend.partials.size_offers', ['product' => $product])
 
                         <!-- Batch selection (matches product details behaviour) -->
                         <div class="row no-gutters mt-3" id="batch-selection-section" style="display: none;">

@@ -241,16 +241,14 @@ if (!function_exists('fallback_lang')) {
 if (!function_exists('convert_to_usd')) {
     function convert_to_usd($amount)
     {
-        $currency = Currency::find(get_setting('system_default_currency'));
-        return (floatval($amount) / floatval($currency->exchange_rate)) * Currency::where('code', 'USD')->first()->exchange_rate;
+        return price_at_rate($amount, optional(Currency::where('code', 'USD')->orderByDesc('status')->first())->exchange_rate);
     }
 }
 
 if (!function_exists('convert_to_kes')) {
     function convert_to_kes($amount)
     {
-        $currency = Currency::find(get_setting('system_default_currency'));
-        return (floatval($amount) / floatval($currency->exchange_rate)) * Currency::where('code', 'KES')->first()->exchange_rate;
+        return price_at_rate($amount, optional(Currency::where('code', 'KES')->orderByDesc('status')->first())->exchange_rate);
     }
 }
 
@@ -883,21 +881,33 @@ if (!function_exists('get_system_default_currency')) {
     }
 }
 
+// A currency's exchange_rate is what 1 of it costs in the shop's own currency (1 USD = 95.24 INR),
+// so a shop price is divided by it. The rate refresh and the page header use the same meaning.
+if (!function_exists('price_at_rate')) {
+    function price_at_rate($price, $rate)
+    {
+        $rate = floatval($rate);
+        if ($rate <= 0) {
+            return floatval($price);
+        }
+
+        return floatval($price) * (floatval(get_system_default_currency()->exchange_rate) ?: 1) / $rate;
+    }
+}
+
 //converts currency to home default currency
 if (!function_exists('convert_price')) {
     function convert_price($price)
     {
         if (Session::has('currency_code') && (Session::get('currency_code') != get_system_default_currency()->code)) {
-            $price = floatval($price) / floatval(get_system_default_currency()->exchange_rate);
-            $price = floatval($price) * floatval(Session::get('currency_exchange_rate'));
+            $price = price_at_rate($price, Session::get('currency_exchange_rate'));
         }
 
         if (
             request()->header('Currency-Code') &&
             request()->header('Currency-Code') != get_system_default_currency()->code
         ) {
-            $price = floatval($price) / floatval(get_system_default_currency()->exchange_rate);
-            $price = floatval($price) * floatval(request()->header('Currency-Exchange-Rate'));
+            $price = price_at_rate($price, request()->header('Currency-Exchange-Rate'));
         }
         return $price;
     }
@@ -924,7 +934,8 @@ if (!function_exists('active_currency_cache_suffix')) {
         $exchangeRate = Session::get('currency_exchange_rate') ?: request()->header('Currency-Exchange-Rate') ?: get_system_default_currency()->exchange_rate;
         $currencySymbol = Session::get('currency_symbol') ?: request()->header('Currency-Symbol') ?: get_system_default_currency()->symbol;
 
-        return $currencyCode . '_' . $exchangeRate . '_' . md5($currencySymbol);
+        // "div": saved page pieces from before prices were divided by the rate are not used again.
+        return $currencyCode . '_div' . $exchangeRate . '_' . md5($currencySymbol);
     }
 }
 
@@ -2339,11 +2350,7 @@ if (!function_exists('home_price')) {
             }
 
             // Apply taxes
-            if ($product->relationLoaded('taxes')) {
-                $taxes = $product->taxes;
-            } else {
-                $taxes = $product->taxes()->get();
-            }
+            $taxes = $product->taxes;
             
             foreach ($taxes as $product_tax) {
                 if ($product_tax->tax_type == 'percent') {
@@ -2374,7 +2381,7 @@ if (!function_exists('listing_price_with_tax')) {
     {
         $unit = round($price, 3);
         $tax = 0.0;
-        foreach ($product->relationLoaded('taxes') ? $product->taxes : $product->taxes()->get() as $product_tax) {
+        foreach ($product->taxes as $product_tax) {
             if ($product_tax->tax_type == 'percent') {
                 $tax += ($unit * $product_tax->tax) / 100;
             } elseif ($product_tax->tax_type == 'amount') {
@@ -3908,6 +3915,7 @@ if (!function_exists('dispatch_low_stock_admin_notifications')) {
                 ->with(['stock:id,variant'])
                 ->where('product_id', $product->id)
                 ->where('qty', '<=', $threshold)
+                ->whereNotIn('id', \App\Services\BatchLots::offSaleLotIds((int) $product->id))
                 ->get(['id', 'product_id', 'product_stock_id', 'batch', 'qty']);
 
             if ($lowStockBatches->isEmpty()) {
@@ -4206,7 +4214,8 @@ if (!function_exists('get_system_currency')) {
         $currency = Cache::remember($cacheKey, now()->addHours(6), function () use ($currencyCode) {
             $currency_query = Currency::query();
             if ($currencyCode) {
-                $currency_query->where('code', $currencyCode);
+                // Some codes are listed twice: the one that is switched on is the one prices use.
+                $currency_query->where('code', $currencyCode)->orderByDesc('status');
             } else {
                 $currency_query->where('id', get_setting('system_default_currency'));
             }

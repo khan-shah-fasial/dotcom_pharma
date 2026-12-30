@@ -37,6 +37,11 @@ class BatchMaster extends Model
             return;
         }
 
+        // Goods came back to a batch that is off sale: they wait on its row instead.
+        if (\App\Services\BatchLots::holdReturnedStock($lot)) {
+            return;
+        }
+
         // A plain table update: no model events, and the row's "updated" time stays as it is.
         \Illuminate\Support\Facades\DB::table('batch_masters')
             ->where('source_product_batch_id', $lot->id)

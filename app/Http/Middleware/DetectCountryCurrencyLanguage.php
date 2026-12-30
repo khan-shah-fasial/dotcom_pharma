@@ -10,11 +10,16 @@ class DetectCountryCurrencyLanguage
 {
     public function handle(Request $request, Closure $next)
     {
-        if ($request->is('api/*') || $request->expectsJson()) {
+        if ($request->is('api/*')) {
             return $next($request);
         }
 
         $session = $request->session();
+        LocationUtility::restoreChoice($session, $request->cookie(LocationUtility::CHOICE_COOKIE));
+
+        if ($request->expectsJson()) {
+            return $next($request);
+        }
 
         if ($session->get('location_override')) {
             return $next($request);

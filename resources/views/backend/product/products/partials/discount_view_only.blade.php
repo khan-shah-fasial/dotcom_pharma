@@ -1,6 +1,6 @@
 {{-- View only: discounts are set in Discount Master. $product is null on the add screen. --}}
 @php
-    $discountOffers = isset($product) && $product ? \App\Services\MasterPricing::offersForProduct($product) : [];
+    $discountOffers = isset($product) && $product ? \App\Services\MasterPricing::allOffersForProduct($product) : [];
     $unusedDiscount = isset($product) && $product && !legacy_discounts_apply() ? (float) $product->discount : 0.0;
 @endphp
 <h5 class="mb-3 mt-4 pb-3 fs-17 fw-700" style="border-bottom: 1px dashed #e4e5eb;">
@@ -23,7 +23,7 @@
                         <th>{{ translate('Type') }}</th>
                         <th>{{ translate('Applies to') }}</th>
                         <th>{{ translate('Price list') }}</th>
-                        <th>{{ translate('Quantity') }}</th>
+                        <th>{{ translate('Quantity or bill value') }}</th>
                         <th>{{ translate('Discount') }}</th>
                         <th>{{ translate('Dates') }}</th>
                     </tr>

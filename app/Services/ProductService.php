@@ -455,6 +455,18 @@ class ProductService
                 ->all();
         };
 
+        if (array_key_exists('product_company_fields', $data)) {
+            // Typed names count only while Not In List is picked; the box is hidden otherwise.
+            foreach (['manufactured_by', 'import_by'] as $party) {
+                if (!in_array('__not_in_list__', (array) ($data[$party . '_ids'] ?? []), true)) {
+                    $data[$party . '_manual'] = '';
+                }
+            }
+            if (($data['marketed_by_id'] ?? null) !== '__not_in_list__') {
+                $data['marketed_by_name'] = null;
+            }
+        }
+
         if (($data['marketed_by_id'] ?? null) === '__not_in_list__') {
             $data['marketed_by_id'] = null;
         } elseif (!empty($data['marketed_by_id'])) {
@@ -491,7 +503,7 @@ class ProductService
                 continue;
             }
             if (in_array($column, ['manufactured_by_ids', 'import_by_ids'], true)) {
-                $ids = collect($data[$column] ?? [])->filter(fn ($id) => $id !== null && $id !== '')->map(fn ($id) => (int) $id)->unique()->values()->all();
+                $ids = collect($data[$column] ?? [])->filter(fn ($id) => $id !== null && $id !== '' && $id !== '__not_in_list__')->map(fn ($id) => (int) $id)->unique()->values()->all();
                 $data[$column] = json_encode($ids);
             }
             if (in_array($column, ['manufactured_by_names', 'import_by_names'], true) && is_array($data[$column])) {

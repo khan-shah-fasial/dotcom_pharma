@@ -648,6 +648,7 @@
                         @include('frontend.partials.variation_picker', [
                             'sizes' => \App\Services\VariationTree::shopSizes($detailedProduct, $offerPills),
                         ])
+                        @include('frontend.partials.size_offers', ['product' => $detailedProduct])
 
                         <!-- Batch Selection Section -->
                         <div class="mt-md-3 mt-2" id="batch-selection-section" style="display: none; max-width: 320px;">

@@ -888,43 +888,10 @@
 
             <div class="card">
                 <div class="card-header">
-                    <h5 class="mb-0 h6">{{translate('VAT & Tax')}}</h5>
+                    <h5 class="mb-0 h6">{{translate('HSN Code & Tax')}}</h5>
                 </div>
                 <div class="card-body">
-                    @foreach(\App\Models\Tax::where('tax_status', 1)->get() as $tax)
-                    <label for="name">
-                        {{$tax->name}}
-                        <input type="hidden" value="{{$tax->id}}" name="tax_id[]">
-                    </label>
-
-                    @php
-                        $tax_amount = 0;
-                        $tax_type = '';
-                        foreach($tax->product_taxes as $row) {
-                            if($product->id == $row->product_id) {
-                                $tax_amount = $row->tax;
-                                $tax_type = $row->tax_type;
-                            }
-                        }
-                    @endphp
-
-                    <div class="form-row">
-                        <div class="form-group col-md-6">
-                            <input type="number" lang="en" min="0" value="{{ $tax_amount }}" step="0.01"
-                                placeholder="{{ translate('Tax') }}" name="tax[]" class="form-control" required>
-                        </div>
-                        <div class="form-group col-md-6">
-                            <select class="form-control aiz-selectpicker" name="tax_type[]">
-                                <option value="amount" @if($tax_type=='amount' ) selected @endif>
-                                    {{translate('Flat')}}
-                                </option>
-                                <option value="percent" @if($tax_type=='percent' ) selected @endif>
-                                    {{translate('Percent')}}
-                                </option>
-                            </select>
-                        </div>
-                    </div>
-                    @endforeach
+                    @include('backend.product.products._hsn_tax', ['productHsn' => $product->product_hsn, 'productHs' => $product->product_hs])
                 </div>
             </div>
         </div>
@@ -940,6 +907,8 @@
 @endsection
 
 @section('modal')
+    <!-- PDF Preview -->
+    @include('backend.product.products.partials.pdf_preview')
 	<!-- Frequently Bought Product Select Modal -->
     @include('modals.product_select_modal')
 
@@ -1286,4 +1255,5 @@
     })();
 
 </script>
+@include('backend.product.products._hsn_tax_script', ['lookupRoute' => route('seller.products.tax_master_lookup')])
 @endsection

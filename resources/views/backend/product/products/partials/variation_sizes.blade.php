@@ -221,6 +221,7 @@
                                                     <th>{{ translate('Expiry Month') }}</th>
                                                     <th class="text-right">{{ translate('MRP Price') }}</th>
                                                     <th class="text-right">{{ translate('Stock Qty') }}</th>
+                                                    <th>{{ translate('Discounts') }}</th>
                                                     <th>{{ translate('COA Document') }}</th>
                                                 </tr>
                                             </thead>
@@ -237,6 +238,16 @@
                                                         </td>
                                                         <td class="text-right">{{ $batch->mrp_price !== null ? $batch->mrp_price : '—' }}</td>
                                                         <td class="text-right">{{ (int) $batch->qty }}</td>
+                                                        <td data-lot-discounts="{{ $batch->id }}">
+                                                            @forelse (\App\Services\MasterPricing::joinPriceLists(\App\Services\MasterPricing::offersForLot($product, $stock, $batch)) as $offer)
+                                                                <div>
+                                                                    <strong>{{ $offer['discount'] }}{{ $offer['kind'] === 'schemewise' ? '' : ' ' . translate('off') }}</strong>
+                                                                    <small class="text-muted">{{ $offer['type'] }} · {{ $offer['price_list'] }} · {{ translate('Qty') }} {{ $offer['quantity'] }}{{ $offer['customer'] !== '' ? ' · ' . translate('Only for') . ' ' . $offer['customer'] : '' }}</small>
+                                                                </div>
+                                                            @empty
+                                                                —
+                                                            @endforelse
+                                                        </td>
                                                         <td>
                                                             @if ($batch->coa && uploaded_asset($batch->coa))
                                                                 <a href="{{ uploaded_asset($batch->coa) }}" target="_blank">{{ translate('View') }}</a>

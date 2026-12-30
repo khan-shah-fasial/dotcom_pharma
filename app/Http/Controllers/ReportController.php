@@ -55,6 +55,7 @@ class ReportController extends Controller
         $sortBy = (string) $request->input('sort_by', 'product_name');
         $sortOrder = strtolower((string) $request->input('sort_order', 'asc')) === 'desc' ? 'desc' : 'asc';
 
+        $taxPercent = \App\Services\MasterTax::sqlPercent();
         $mrpExpr = 'COALESCE(product_batches.mrp_price, product_stocks.mrp_price, products.mrp_price)';
         $roleExpr = fn (string $role) => "CAST(JSON_UNQUOTE(JSON_EXTRACT(product_batches.role_price, '$.\"{$role}\"')) AS DECIMAL(15,4))";
         $roleValueExpr = fn (string $role) => '(' . $roleExpr($role) . ' * product_batches.qty)';
@@ -81,8 +82,8 @@ class ReportController extends Controller
             'total_qty' => ['raw' => '(product_batches.qty + COALESCE(product_batches.scheme, product_stocks.scheme, 0))'],
             'purchase_rate' => ['column' => 'products.purchase_price'],
             'purchase_value' => ['raw' => '(products.purchase_price * product_batches.qty)'],
-            'purchase_tax_percent' => ['raw' => "(SELECT COALESCE(SUM(product_taxes.tax), 0) FROM product_taxes WHERE product_taxes.product_id = products.id AND product_taxes.tax_type = 'percent')"],
-            'purchase_tax_value' => ['raw' => "((SELECT COALESCE(SUM(product_taxes.tax), 0) FROM product_taxes WHERE product_taxes.product_id = products.id AND product_taxes.tax_type = 'percent') / 100) * COALESCE(products.purchase_price, 0) * product_batches.qty"],
+            'purchase_tax_percent' => ['raw' => "{$taxPercent}"],
+            'purchase_tax_value' => ['raw' => "({$taxPercent} / 100) * COALESCE(products.purchase_price, 0) * product_batches.qty"],
             'pts' => ['raw' => $roleExpr('pts')],
             'pts_value' => ['raw' => $roleValueExpr('pts')],
             'pts_gp' => ['raw' => $roleGpExpr('pts')],
@@ -103,8 +104,8 @@ class ReportController extends Controller
             'customer_gp' => ['raw' => $roleGpExpr('customer')],
             'mrp' => ['raw' => $mrpExpr],
             'mrp_value' => ['raw' => "({$mrpExpr} * product_batches.qty)"],
-            'sales_tax_percent' => ['raw' => "(SELECT COALESCE(SUM(product_taxes.tax), 0) FROM product_taxes WHERE product_taxes.product_id = products.id AND product_taxes.tax_type = 'percent')"],
-            'sales_tax_value' => ['raw' => "((SELECT COALESCE(SUM(product_taxes.tax), 0) FROM product_taxes WHERE product_taxes.product_id = products.id AND product_taxes.tax_type = 'percent') / 100) * COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(product_batches.role_price, '$.\"customer\"')) AS DECIMAL(15,4)), product_stocks.price, 0) * product_batches.qty"],
+            'sales_tax_percent' => ['raw' => "{$taxPercent}"],
+            'sales_tax_value' => ['raw' => "({$taxPercent} / 100) * COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(product_batches.role_price, '$.\"customer\"')) AS DECIMAL(15,4)), product_stocks.price, 0) * product_batches.qty"],
             'hsn' => ['column' => 'products.product_hsn'],
             'hs_code' => ['column' => 'products.product_hs'],
             'last_update' => ['column' => 'products.updated_at'],

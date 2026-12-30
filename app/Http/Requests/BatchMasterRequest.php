@@ -84,6 +84,14 @@ class BatchMasterRequest extends FormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator) {
+            // A deleted batch still holds its code, but the list does not show it.
+            if (!$this->has('rows') && BatchMaster::extendedColumnsReady() && $validator->errors()->has('batch_code')
+                && BatchMaster::query()->where('product_stock_id', $this->input('product_stock_id'))
+                    ->where('batch_code', $this->input('batch_code'))->whereNotNull('removed_at')->exists()) {
+                $validator->errors()->forget('batch_code');
+                $validator->errors()->add('batch_code', translate('A deleted batch has this Batch Code. Use Add New Batch / Lot to bring it back.'));
+            }
+
             if ($this->has('rows')) {
                 $codes = [];
                 foreach ((array) $this->input('rows', []) as $index => $row) {

@@ -126,7 +126,7 @@
                     <th>{{translate('Currency name')}}</th>
                     <th data-breakpoints="lg">{{translate('Currency symbol')}}</th>
                     <th data-breakpoints="lg">{{translate('Currency code')}}</th>
-                    <th>{{translate('Exchange rate')}}(1 USD = ?)</th>
+                    <th>{{translate('Exchange rate')}} (1 = ? {{ get_system_default_currency()->code }})</th>
                     <th data-breakpoints="lg">{{translate('Status')}}</th>
                     <th class="text-right">{{translate('Options')}}</th>
                 </tr>

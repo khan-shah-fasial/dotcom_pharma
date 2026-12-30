@@ -2,9 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Country;
-use App\Models\Currency;
-use App\Models\Language;
 use App\Utility\LocationUtility;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -33,28 +30,16 @@ class LocationController extends Controller
             ],
         ]);
 
-        $country = Country::query()->isEnabled()->with(['defaultCurrency', 'defaultLanguage'])->findOrFail($validated['country_id']);
+        $choice = LocationUtility::choose(
+            $request->session(),
+            (int) $validated['country_id'],
+            $validated['currency_code'] ?? null,
+            $validated['locale'] ?? null,
+            microtime(true)
+        );
+        abort_if($choice === null, 404);
 
-        $currency = null;
-        if (!empty($validated['currency_code'])) {
-            $currency = Currency::where('code', $validated['currency_code'])
-                ->where(function ($query) {
-                    $query->where('status', 1)->orWhere('code', 'CNY');
-                })
-                ->first();
-        }
-        $currency = $currency ?: LocationUtility::resolveCurrencyForCountry($country);
-
-        $language = null;
-        if (!empty($validated['locale'])) {
-            $language = Language::where('code', $validated['locale'])->where('status', 1)->first();
-        }
-        $language = $language ?: LocationUtility::resolveLanguageForCountry($country);
-
-        LocationUtility::applyToSession($request->session(), $country, $currency, $language);
-        $request->session()->put('location_override', true);
-
-        return response()->json(['success' => true]);
+        return response()->json(['success' => true])->cookie(LocationUtility::CHOICE_COOKIE, $choice, 0);
     }
 
     public function updateLiveArea(Request $request)

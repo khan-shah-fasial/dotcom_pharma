@@ -69,7 +69,7 @@
                         <th>{{ translate('Schemewise Discount') }}</th>
                         <th>{{ translate('COA Image') }}</th>
                         @include('backend.inc.sortable_th', ['column' => 'created_at', 'labelHtml' => e(translate('Upload Date')) . '<br>' . e(translate('Date Of Add / Edit')) . '<br>' . e(translate('Status')), 'routeName' => 'batch_masters.index', 'sortBy' => $sortBy, 'sortDir' => $sortDir])
-                        <th class="text-right">{{ translate('Actions') }}</th>
+                        <th class="text-right bm-actions">{{ translate('Actions') }}</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -125,7 +125,7 @@
                                         </a>
                                     @endcan
                                     @can('delete_batch_master')
-                                        <a href="#" class="btn btn-soft-danger btn-icon btn-circle btn-sm confirm-delete" data-href="{{ route('batch_masters.destroy', $row->id) }}" title="{{ translate('Delete') }}">
+                                        <a href="#" class="btn btn-soft-danger btn-icon btn-circle btn-sm bm-delete" data-url="{{ route('batch_masters.destroy', $row->id) }}" data-code="{{ $row->batch_code }}" title="{{ translate('Delete') }}">
                                             <i class="las la-trash"></i>
                                         </a>
                                     @endcan
@@ -156,13 +156,14 @@
     .bm-listing th a { text-decoration: none; }
     .bm-listing td { vertical-align: top; font-size: 13px; }
     .bm-listing .bm-role { min-width: 210px; }
-    .bm-listing .bm-actions { white-space: nowrap; width: 88px; }
+    /* The table is wider than most screens: keep Edit and Delete in view. */
+    .bm-listing .bm-actions { white-space: nowrap; width: 88px; position: sticky; right: 0; z-index: 1; background: #fff; box-shadow: -4px 0 6px rgba(0,0,0,.05); }
 </style>
 
 @endsection
 
 @section('modal')
-    @include('modals.delete_modal')
+    @include('backend.product.batch_master._delete_modal')
     <div class="modal fade" id="bmCoaModal" tabindex="-1" role="dialog">
         <div class="modal-dialog modal-lg" role="document">
             <div class="modal-content">

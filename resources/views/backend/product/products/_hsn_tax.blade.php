@@ -6,8 +6,9 @@
     <label class="col-xxl-3 col-from-label fs-13">{{ translate('Product HSN Code') }}</label>
     <div class="col-xxl-9">
         <input type="text" class="form-control @error('product_hsn') is-invalid @enderror" name="product_hsn" id="product_hsn" value="{{ $hsnValue }}" placeholder="{{ translate('Product HSN Code') }}">
+        <small class="d-block mt-1" id="product_tax_charged"></small>
         <button type="button" class="btn btn-link btn-sm px-0" data-toggle="collapse" data-target="#product-tax-master-fields" aria-expanded="false">
-            {{ translate('Show tax from Tax Master') }}
+            {{ translate('Show tax from Tax Master / HSN Master') }}
         </button>
         <div id="product-tax-master-fields" class="collapse border rounded p-3 mt-1">
             <div class="form-group mb-2">

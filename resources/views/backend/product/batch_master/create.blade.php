@@ -9,6 +9,10 @@
 </form>
 @endsection
 
+@section('modal')
+    @include('backend.product.batch_master._delete_modal')
+@endsection
+
 @section('script')
     @include('backend.product.batch_master._form_script')
 @endsection

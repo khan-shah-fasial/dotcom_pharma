@@ -10,6 +10,7 @@ use App\Models\DiscountMaster;
 use App\Models\ProductBatch;
 use App\Models\ProductStock;
 use App\Models\Upload;
+use App\Services\BatchLots;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -23,7 +24,7 @@ class BatchMasterController extends Controller
         $this->middleware(['permission:view_all_batch_masters|add_batch_master|edit_batch_master'])->only(['revealRate']);
         $this->middleware(['permission:add_batch_master'])->only(['create', 'store']);
         $this->middleware(['permission:edit_batch_master'])->only(['edit', 'update', 'updateStatus', 'adjustStore']);
-        $this->middleware(['permission:delete_batch_master'])->only(['destroy']);
+        $this->middleware(['permission:delete_batch_master'])->only(['destroy', 'destroyLot']);
     }
 
     public function index(Request $request)
@@ -117,9 +118,16 @@ class BatchMasterController extends Controller
             DB::transaction(function () use ($request) {
                 $stockId = (int) $request->input('product_stock_id');
                 $before = [];
-                foreach (BatchMaster::query()->where('product_stock_id', $stockId)->pluck('batch_code') as $savedCode) {
-                    $before[strtoupper(trim((string) $savedCode))] = true;
+                $deleted = [];
+                foreach (BatchMaster::query()->where('product_stock_id', $stockId)->get() as $saved) {
+                    $savedCode = strtoupper(trim((string) $saved->batch_code));
+                    if ($saved->removed_at) {
+                        $deleted[$savedCode] = $saved;
+                    } else {
+                        $before[$savedCode] = true;
+                    }
                 }
+                $keptLots = BatchLots::deletedLotIds($stockId);
 
                 foreach ($request->input('rows', []) as $index => $row) {
                     $payload = $this->rowPayload($request, $row, $index);
@@ -131,6 +139,7 @@ class BatchMasterController extends Controller
                     if (!empty($row['id'])) {
                         $existing = BatchMaster::query()
                             ->where('product_stock_id', $stockId)
+                            ->whereNull('removed_at')
                             ->whereKey($row['id'])
                             ->first();
                         if (!$existing) {
@@ -147,8 +156,21 @@ class BatchMasterController extends Controller
                         throw new \RuntimeException(translate('This Batch Code already exists for the selected SKU.') . ' ' . $code);
                     }
 
-                    $created = new BatchMaster();
-                    $created->fill($payload);
+                    // Typed as new, but the shop already sells this batch: its stock would not take the typed quantity.
+                    if (empty($row['source_product_batch_id']) && ProductBatch::query()->where('product_stock_id', $stockId)
+                        ->whereNotIn('id', $keptLots)->whereRaw('UPPER(TRIM(batch)) = ?', [$code])->exists()) {
+                        throw new \RuntimeException(translate('This batch is already on sale for this SKU. Open Current live lots and use Edit on it.') . ' ' . $code);
+                    }
+
+                    $created = $deleted[$code] ?? new BatchMaster();
+                    if ($created->exists) {
+                        // Added again after a delete: the old row comes back, and what was left blank keeps its old value.
+                        $prices = array_filter(BatchMaster::decodeRolePrices($payload['role_price'] ?? null), fn ($price) => $price !== null);
+                        $payload = array_filter($payload, fn ($value) => $value !== null && $value !== '');
+                        $payload['role_price'] = BatchMaster::encodeRolePrices($prices + $created->rolePrices());
+                        $payload['removed_at'] = null;
+                    }
+                    $created->forceFill($payload);
                     if (empty($created->copied_at)) {
                         $created->copied_at = now();
                     }
@@ -160,7 +182,7 @@ class BatchMasterController extends Controller
         } catch (\Throwable $e) {
             flash($e->getMessage())->error();
 
-            return back()->withInput();
+            return back()->withInput()->withErrors(['rows' => $e->getMessage()]);
         }
 
         flash(translate('Batch / Lot Master saved successfully.'))->success();
@@ -176,7 +198,7 @@ class BatchMasterController extends Controller
             return redirect()->route('batch_masters.index');
         }
 
-        $batch = BatchMaster::with(['product', 'stock'])->findOrFail($id);
+        $batch = BatchMaster::with(['product', 'stock'])->whereNull('removed_at')->findOrFail($id);
 
         return view('backend.product.batch_master.edit', [
             'batch' => $batch,
@@ -194,7 +216,7 @@ class BatchMasterController extends Controller
             return back()->withInput();
         }
 
-        $row = BatchMaster::findOrFail($id);
+        $row = BatchMaster::query()->whereNull('removed_at')->findOrFail($id);
         $payload = BatchMaster::onlyExistingColumns(BatchMaster::normalize($request->validated() + [
             'role_price' => $request->input('role_price'),
             'is_non_batch' => $request->input('is_non_batch'),
@@ -228,6 +250,14 @@ class BatchMasterController extends Controller
             $payload['coa'] = $this->storeUpload($request->file('coa_file'));
         }
 
+        $lot = BatchLots::lotFor($row);
+        $sameCode = ProductBatch::query()->where('product_stock_id', $row->product_stock_id)
+            ->whereRaw('UPPER(TRIM(batch)) = ?', [$payload['batch_code']])
+            ->when($lot, fn ($query) => $query->where('id', '!=', $lot->id));
+        if ($payload['batch_code'] !== strtoupper(trim((string) $row->batch_code)) && $sameCode->exists()) {
+            return back()->withInput()->withErrors(['batch_code' => translate('This Batch Code already exists for the selected SKU.')]);
+        }
+
         $row->fill($payload);
         $row->lotQtyBaseline = $this->qtyLoaded($request->input('qty_loaded'));
         $row->save();
@@ -245,19 +275,28 @@ class BatchMasterController extends Controller
             return back();
         }
 
-        $row = BatchMaster::findOrFail($id);
-        $row->removed_at = now();
-        $row->status = false;
-        $row->save();
+        BatchLots::delete(BatchMaster::query()->whereNull('removed_at')->findOrFail($id));
 
-        flash(translate('Batch / Lot Master was removed from the list. The row is still kept.'))->success();
+        flash(translate('Batch deleted. The shop no longer sells it. Old orders and invoices are unchanged.'))->success();
 
         return redirect()->route('batch_masters.index');
     }
 
+    /** Delete on a live lot in the Add screen. */
+    public function destroyLot($lot)
+    {
+        if (!BatchMaster::extendedColumnsReady()) {
+            return response()->json(['message' => translate('Batch / Lot Master table is not ready yet.')], 422);
+        }
+
+        BatchLots::deleteLot(ProductBatch::findOrFail($lot));
+
+        return response()->json(['message' => translate('Batch deleted. The shop no longer sells it. Old orders and invoices are unchanged.')]);
+    }
+
     public function updateStatus(Request $request)
     {
-        $row = BatchMaster::findOrFail($request->input('id'));
+        $row = BatchMaster::query()->whereNull('removed_at')->findOrFail($request->input('id'));
         $row->status = (int) $request->input('status', 0) === 1;
         $row->save();
 
@@ -322,12 +361,25 @@ class BatchMasterController extends Controller
                     $new->copied_at = now();
                     $new->removed_at = null;
                     $new->status = true;
+                    // The lot moves by what was typed over the old quantity; a batch that was off starts from nothing.
+                    $new->lotQtyBaseline = $old->status ? (float) $old->qty : 0.0;
                     $new->save();
                     $newId = $new->id;
+                    // The stock now belongs to the new row, so switching the old one on again cannot sell it twice.
+                    $converted = (float) $old->qty;
                     $old->status = false;
+                    $old->qty = 0;
+                    $old->source_product_batch_id = null;
                     $old->save();
                 } else {
-                    $old->status = false;
+                    // Destroyed goods leave the stock for good; what is left stays as it was.
+                    $left = isset($data['qty']) ? max(0, (float) $old->qty - (float) $data['qty']) : 0;
+                    $destroyed = (float) $old->qty - $left;
+                    if ($old->status) {
+                        $old->lotQtyBaseline = (float) $old->qty;
+                    }
+                    $old->qty = $left;
+                    $old->status = $old->status && $left > 0;
                     $old->save();
                 }
 
@@ -340,7 +392,7 @@ class BatchMasterController extends Controller
                     'batch_master_id' => $old->id,
                     'new_batch_master_id' => $newId,
                     'action' => $data['action'],
-                    'qty' => $data['qty'] ?? $old->qty,
+                    'qty' => $destroyed ?? $data['qty'] ?? $converted,
                     'reason' => $data['reason'] ?? null,
                     'biowaste_upload_id' => $certificate,
                     'user_id' => auth()->id(),
@@ -842,9 +894,11 @@ class BatchMasterController extends Controller
             }
         }
 
-        $entryLines = BatchMaster::purchaseEntryLines($stock);
+        $deletedLots = BatchLots::deletedLotIds((int) $stock->id);
+        $entryLines = BatchMaster::purchaseEntryLines($stock)->reject(fn ($line) => in_array((int) $line->batch_id, $deletedLots, true));
         $lots = ProductBatch::query()
             ->where('product_stock_id', $stock->id)
+            ->whereNotIn('id', $deletedLots)
             ->orderByDesc('id')
             ->limit(10)
             ->get();
@@ -868,15 +922,19 @@ class BatchMasterController extends Controller
                 ->when(BatchMaster::extendedColumnsReady(), function ($query) {
                     $query->whereNull('removed_at');
                 })
-                ->get(['id', 'batch_code']);
+                ->get();
             foreach ($saved as $savedRow) {
-                $savedMasters[strtoupper(trim((string) $savedRow->batch_code))] = (int) $savedRow->id;
+                $savedMasters[strtoupper(trim((string) $savedRow->batch_code))] = $savedRow;
             }
         }
 
         return $lots
             ->map(function (ProductBatch $lot) use ($entryLines, $discounts, $header, $companyCode, $savedMasters) {
                 $code = trim((string) $lot->batch);
+                $master = $savedMasters[strtoupper($code)] ?? null;
+                if ($master && !$master->status && (int) $lot->qty <= 0) {
+                    $lot->qty = $master->qty; // switched off: show the quantity waiting on its row
+                }
                 $entry = $entryLines->get($lot->id);
                 $prices = BatchMaster::decodeRolePrices($lot->role_price);
                 $rate = ($this->purchaseRateVisible() && $entry) ? $entry->price : null;
@@ -884,7 +942,7 @@ class BatchMasterController extends Controller
 
                 return [
                     'id' => $lot->id,
-                    'batch_master_id' => $savedMasters[strtoupper($code)] ?? null,
+                    'batch_master_id' => $master ? (int) $master->id : null,
                     'batch' => $lot->batch,
                     'manufacturing_date' => $lot->manufacturing_date,
                     'expiry_date' => $lot->product_exp_date,
@@ -899,7 +957,7 @@ class BatchMasterController extends Controller
                     'coa' => $lot->coa,
                     'coa_url' => $lot->coa ? uploaded_asset($lot->coa) : null,
                     'upload_date' => optional($lot->created_at)->format('d-m-Y'),
-                    'status' => ((float) $lot->qty) > 0,
+                    'status' => ((float) $lot->qty) > 0 && (!$master || $master->status),
                     'prices' => [
                         'prate' => $rate,
                         'pts' => $prices['pts'] ?? null,

@@ -29,6 +29,12 @@ class HsnMaster extends Model
         'status' => 'boolean',
     ];
 
+    protected static function booted(): void
+    {
+        static::saved(fn () => \App\Services\MasterTax::changed());
+        static::deleted(fn () => \App\Services\MasterTax::changed());
+    }
+
     public static function tableReady(): bool
     {
         try {
@@ -115,17 +121,7 @@ class HsnMaster extends Model
 
         $row = self::query()
             ->where('status', 1)
-            ->where(function ($query) use ($hsn, $digits) {
-                $query->where('hsn_code', $digits);
-                $typed = trim($hsn);
-                if ($typed !== '' && $typed !== $digits) {
-                    $query->orWhere('hsn_code', $typed);
-                }
-                $query->orWhereRaw(
-                    "REPLACE(REPLACE(REPLACE(hsn_code, '.', ''), '-', ''), ' ', '') = ?",
-                    [$digits]
-                );
-            })
+            ->where('hsn_code', $digits) // always stored as digits, see normalize()
             ->orderByRaw('CHAR_LENGTH(hsn_code) DESC')
             ->orderByDesc('id')
             ->first();

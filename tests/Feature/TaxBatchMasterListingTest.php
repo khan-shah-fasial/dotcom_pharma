@@ -87,7 +87,7 @@ class TaxBatchMasterListingTest extends TestCase
             ->assertSee('Add New Batch / Lot', false)
             ->assertSee('Listing Page', false)
             ->assertSee('Batch Adjustment', false)
-            ->assertSee('Current live lots (read only)', false)
+            ->assertSee('Current live lots', false)
             // Since 2026-12-28 a save here makes or updates the lot the shop sells from.
             ->assertSee('Saving here adds or updates the lot the shop sells from', false)
             ->assertDontSee('Live product lots and stock qty are not changed', false);

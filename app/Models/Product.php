@@ -101,6 +101,15 @@ class Product extends Model
         return $this->hasMany(ProductTax::class);
     }
 
+    /**
+     * $product->taxes: the rate from Tax Master / HSN Master for this product's HSN code.
+     * The rows saved by the old "Vat & TAX" box are getRelationValue('taxes').
+     */
+    public function getTaxesAttribute()
+    {
+        return \App\Services\MasterTax::rowsFor($this);
+    }
+
     public function flash_deal_products()
     {
         return $this->hasMany(FlashDealProduct::class);

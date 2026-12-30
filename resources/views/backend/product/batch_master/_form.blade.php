@@ -7,7 +7,7 @@
     $isNonBatch = old('is_non_batch', optional($b)->is_non_batch ?? false);
     $isNonBatch = in_array($isNonBatch, [true, 1, '1'], true);
     $status = old('status', optional($b)->status ?? true);
-    $stock = $b ? $b->stock : null;
+    $stock = $b ? $b->stock : (old('product_stock_id') ? \App\Models\ProductStock::with('product')->find(old('product_stock_id')) : null);
     $skuLabel = '';
     $variantLabel = '';
     if ($stock) {
@@ -45,7 +45,17 @@
             'batch_discount_percent' => $b->batch_discount_percent,
             'product_discount_percent' => $b->product_discount_percent,
             'scheme_discount_percent' => $b->scheme_discount_percent,
+            'qty_loaded' => $b->qty,
         ]] : [[]];
+        // After an error on Edit, show what was typed and not the saved values.
+        if ($b) {
+            foreach ($postedRows[0] as $key => $value) {
+                $postedRows[0][$key] = $key === 'id' ? $value : old($key, $value);
+            }
+            foreach (['manufacturing_date', 'expiry_date'] as $key) {
+                $postedRows[0][$key] = substr((string) $postedRows[0][$key], 0, 7);
+            }
+        }
     }
     $selectedImport = collect(old('import_by_ids', $b ? (json_decode((string) ($b->import_by_ids ?? '[]'), true) ?: []) : []))->map(fn ($id) => (string) $id);
     $selectedMfg = collect(old('manufactured_by_ids', $b ? (json_decode((string) ($b->manufactured_by_ids ?? '[]'), true) ?: []) : []))->map(fn ($id) => (string) $id);
@@ -199,18 +209,21 @@
             <table class="table table-bordered table-sm mb-2" id="batch-rows-table">
                 <thead>
                     <tr>
-                        <th style="width:6%">{{ translate('Sr.No') }}</th>
-                        <th style="width:11%">{{ translate('Batch Code') }} *</th>
-                        <th style="width:8%">{{ translate('Mfg.') }}</th>
-                        <th style="width:8%">{{ translate('Expiry') }}</th>
+                        <th style="width:4%">{{ translate('Sr.No') }}</th>
+                        <th style="width:12%">{{ translate('Batch Code') }} *</th>
+                        <th style="width:12%">{{ translate('Mfg.') }}</th>
+                        <th style="width:12%">{{ translate('Expiry') }}</th>
                         <th style="width:7%">{{ translate('Qty') }}</th>
-                        <th style="width:7%">{{ translate('Free') }}</th>
+                        <th style="width:6%">{{ translate('Free') }}</th>
                         <th style="width:8%">{{ translate('MRP') }}</th>
-                        <th style="width:8%">{{ translate('P-Rate') }}</th>
-                        <th style="width:7%">{{ translate('Tax') }}</th>
-                        <th style="width:8%">{{ translate('Amount') }}</th>
-                        <th style="width:12%">{{ translate('C-Code (Mfg By)') }}</th>
-                        <th style="width:10%">{{ translate('COA Upload') }}</th>
+                        <th style="width:7%">{{ translate('P-Rate') }}</th>
+                        <th style="width:5%">{{ translate('Tax') }}</th>
+                        <th style="width:7%">{{ translate('Amount') }}</th>
+                        <th style="width:8%">{{ translate('C-Code (Mfg By)') }}</th>
+                        <th style="width:7%">{{ translate('COA Upload') }}</th>
+                        @if (!$isEdit)
+                            <th style="width:5%">{{ translate('Action') }}</th>
+                        @endif
                     </tr>
                 </thead>
                 <tbody id="batch-rows-body">
@@ -234,7 +247,7 @@
                                 <input type="hidden" name="{{ $field('source_purchase_history_id') }}" value="{{ $row['source_purchase_history_id'] ?? '' }}">
                                 <input type="hidden" name="{{ $field('source_product_batch_id') }}" value="{{ $row['source_product_batch_id'] ?? '' }}">
                                 {{-- The stock shown when this screen opened: the lot moves by (qty typed - this). --}}
-                                <input type="hidden" name="{{ $field('qty_loaded') }}" value="{{ $qty }}">
+                                <input type="hidden" name="{{ $field('qty_loaded') }}" value="{{ $row['qty_loaded'] ?? (empty($row) ? '' : $qty) }}">
                                 <input type="hidden" name="{{ $field('tax_code') }}" class="tax-code" value="{{ $row['tax_code'] ?? '' }}">
                                 <input type="hidden" name="{{ $field('scheme') }}" value="{{ $row['scheme'] ?? '' }}">
                                 <input type="hidden" name="{{ $field('batch_discount_percent') }}" value="{{ $row['batch_discount_percent'] ?? '' }}">
@@ -262,6 +275,11 @@
                                 <input type="hidden" name="{{ $field('coa') }}" value="{{ $row['coa'] ?? '' }}">
                                 <input type="file" name="{{ $isEdit ? 'coa_file' : $field('coa_file') }}" class="form-control-file">
                             </td>
+                            @if (!$isEdit)
+                                <td class="text-center">
+                                    <button type="button" class="btn btn-soft-danger btn-icon btn-circle btn-sm bm-remove-row" title="{{ translate('Remove') }}" aria-label="{{ translate('Remove') }}"><i class="las la-times"></i></button>
+                                </td>
+                            @endif
                         </tr>
                     @endforeach
                 </tbody>
@@ -269,7 +287,7 @@
         </div>
 
         <div class="d-flex justify-content-between align-items-center mb-3">
-            <p class="text-muted fs-12 mb-0">{{ translate('Use Add Batch for a new batch. A batch already shown in Current live lots is not listed here. Use Edit on that live lot to change it.') }}</p>
+            <p class="text-muted fs-12 mb-0">{{ translate('Use Add Batch for a new batch. A batch already shown in Current live lots is not listed here. Use Edit or Delete on that live lot to change it.') }}</p>
             @if (!$isEdit)
                 <button type="button" class="btn btn-soft-primary btn-sm" id="add-batch-row">{{ translate('Add Batch') }}</button>
             @endif
@@ -278,7 +296,7 @@
         <div class="bm-live-section">
             <div class="d-flex justify-content-between align-items-center mb-2">
                 <div>
-                    <h6 class="mb-0">{{ translate('Current live lots (read only)') }}</h6>
+                    <h6 class="mb-0">{{ translate('Current live lots') }}</h6>
                     <p class="text-muted fs-12 mb-0">{{ translate('Current product lots. A batch found on a purchase entry is listed here as well.') }}</p>
                 </div>
                 <button type="button" class="btn btn-outline-secondary btn-sm" id="toggle-live-lots">{{ translate('Open/Close') }}</button>
@@ -296,6 +314,11 @@
         </div>
 
         <div class="text-right mt-3">
+            @if ($isEdit)
+                @can('delete_batch_master')
+                    <button type="button" class="btn btn-soft-danger mr-2 bm-delete" data-url="{{ route('batch_masters.destroy', $b->id) }}" data-code="{{ $b->batch_code }}">{{ translate('Delete') }}</button>
+                @endcan
+            @endif
             <button type="submit" class="btn btn-primary" {{ $extended ? '' : 'disabled' }}>{{ translate('Save') }}</button>
         </div>
     </div>
@@ -339,6 +362,9 @@
             <input type="hidden" data-name="coa" value="">
             <input type="file" data-name="coa_file" class="form-control-file">
         </td>
+        <td class="text-center">
+            <button type="button" class="btn btn-soft-danger btn-icon btn-circle btn-sm bm-remove-row" title="{{ translate('Remove') }}" aria-label="{{ translate('Remove') }}"><i class="las la-times"></i></button>
+        </td>
     </tr>
 </template>
 
@@ -375,6 +401,11 @@
     #sku_results .list-group-item { white-space: normal; line-height: 1.35; }
     #variant_display { min-height: 52px; resize: vertical; }
     .batch-code { text-transform: uppercase; }
+    /* Every box wide enough to read what is typed; on small screens the row scrolls and Remove stays in view. */
+    #batch-rows-table, .bm-live-editor table { table-layout: fixed; min-width: 1240px; }
+    #batch-rows-table .form-control, .bm-live-editor .form-control { padding-left: 6px; padding-right: 6px; }
+    #batch-rows-table .form-control-file, .bm-live-editor .form-control-file { width: 100%; overflow: hidden; }
+    #batch-rows-table tr > :nth-child(13) { position: sticky; right: 0; background: #fff; }
     .bm-party-text, .bm-party-select { width: 100%; }
     .bm-party-text[hidden], .bm-party-select[hidden] { display: none !important; }
     .bm-live-lot { border: 1px solid #e3e6ea; margin-bottom: 14px; background: #fff; }

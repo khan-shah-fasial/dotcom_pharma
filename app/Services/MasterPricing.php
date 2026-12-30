@@ -288,18 +288,11 @@ class MasterPricing
                 $role = $slab['role'] ?: $scopeRole;
                 $from = (float) ($slab['qty'] ?? 0);
                 $to = (float) ($slab['qty_to'] ?? 0);
-                $offers[] = [
-                    'id' => (int) $row->id,
-                    'code' => (string) $row->discount_code,
-                    'kind' => (string) $row->discount_type,
-                    'type' => $row->discountTypeLabel(),
+                $offers[] = self::offerLine($row, $role, [
                     'applies_to' => implode(', ', $variants),
-                    'price_list' => $role === '' ? translate('All') : (DiscountMaster::ROLE_KEYS[$role] ?? $role),
-                    'customer' => $row->customer_id ? $row->customerDisplayName() : '',
                     'quantity' => $to > 0 ? ($from + 0) . ' - ' . ($to + 0) : (max(1, $from) + 0) . '+',
                     'discount' => $isPercent ? ($value + 0) . '%' : single_price($value),
-                    'dates' => (optional($row->from_date)->format('d-m-Y') ?: '-') . ' ' . translate('to') . ' ' . (optional($row->to_date)->format('d-m-Y') ?: '-'),
-                ];
+                ]);
             }
         }
 
@@ -307,7 +300,7 @@ class MasterPricing
     }
 
     /**
-     * Every Discount Master offer on one size today, free goods included, for the view-only box on
+     * Every Discount Master offer on one size today, free goods and bill offers included, for the box on
      * its card in the product form. Same lines as offersForProduct().
      */
     public static function offersForStock($product, $stock): array
@@ -334,22 +327,65 @@ class MasterPricing
                     continue;
                 }
                 $role = $slab['role'] ?: $scopeRole;
-                $offers[] = [
-                    'id' => (int) $row->id,
-                    'code' => (string) $row->discount_code,
-                    'kind' => 'schemewise',
-                    'type' => $row->discountTypeLabel(),
+                $offers[] = self::offerLine($row, $role, [
                     'applies_to' => $label,
-                    'price_list' => $role === '' ? translate('All') : (DiscountMaster::ROLE_KEYS[$role] ?? $role),
-                    'customer' => $row->customer_id ? $row->customerDisplayName() : '',
                     'quantity' => ($buy + 0) . '+',
                     'discount' => translate('Buy') . ' ' . ($buy + 0) . ', ' . translate('get') . ' ' . $free . ' ' . translate('free'),
-                    'dates' => (optional($row->from_date)->format('d-m-Y') ?: '-') . ' ' . translate('to') . ' ' . (optional($row->to_date)->format('d-m-Y') ?: '-'),
-                ];
+                ]);
             }
         }
 
+        return array_merge($offers, BillOffers::forStock($product, $stock));
+    }
+
+    /** What offersForStock() lists for one lot of the size, without the offers on the whole bill. */
+    public static function offersForLot($product, $stock, $lot): array
+    {
+        $only = clone $stock;
+        $only->setRelation('batches', $stock->batches->where('id', $lot->id)->values());
+
+        return array_values(array_filter(
+            self::offersForStock($product, $only),
+            fn ($offer) => in_array($offer['kind'], ['productwise', 'batchwise', 'schemewise'], true)
+        ));
+    }
+
+    /** Every Discount Master offer on the product today, of all types; an offer on several sizes is one line. */
+    public static function allOffersForProduct($product): array
+    {
+        $offers = self::offersForProduct($product);
+        $others = $product->stocks->flatMap(fn ($stock) => array_filter(
+            self::offersForStock($product, $stock),
+            fn ($offer) => !in_array($offer['kind'], ['productwise', 'batchwise'], true)
+        ))->groupBy(fn ($offer) => implode('|', [$offer['id'], $offer['price_list'], $offer['quantity'], $offer['discount']]));
+        foreach ($others as $same) {
+            $offers[] = ['applies_to' => $same->pluck('applies_to')->unique()->implode(', ')] + $same->first();
+        }
+
         return $offers;
+    }
+
+    /** The same discount for several price lists as one line that names them together. */
+    public static function joinPriceLists(array $offers): array
+    {
+        return collect($offers)
+            ->groupBy(fn ($offer) => implode('|', [$offer['id'], $offer['discount'], $offer['quantity']]))
+            ->map(fn ($same) => ['price_list' => $same->pluck('price_list')->unique()->implode(', ')] + $same->first())
+            ->values()->all();
+    }
+
+    /** One line of the staff's view-only discount lists. */
+    public static function offerLine(DiscountMaster $row, string $role, array $line): array
+    {
+        return $line + [
+            'id' => (int) $row->id,
+            'code' => (string) $row->discount_code,
+            'kind' => (string) $row->discount_type,
+            'type' => $row->discountTypeLabel(),
+            'price_list' => $role === '' ? translate('All') : (DiscountMaster::ROLE_KEYS[$role] ?? $role),
+            'customer' => $row->customer_id ? $row->customerDisplayName() : '',
+            'dates' => (optional($row->from_date)->format('d-m-Y') ?: '-') . ' ' . translate('to') . ' ' . (optional($row->to_date)->format('d-m-Y') ?: '-'),
+        ];
     }
 
     /**
@@ -406,6 +442,132 @@ class MasterPricing
         }
 
         return array_values($withSchemes ? $pills + self::schemePills($stocks, $product) : $pills);
+    }
+
+    /**
+     * Every offer the customer being priced can get, per size: the bulk ones too, not only what the
+     * smallest order gets. Follows the same rules as bestDiscount(), scheme() and BillOffers, and
+     * never names a price list. For showing only.
+     *
+     * @return array<int, array<int, array{kind: string, text: string, when: string}>> stock id => offers
+     */
+    public static function customerOffers($product): array
+    {
+        if ($product->auction_product ?? false) {
+            return [];
+        }
+        $userId = (int) (self::pricingUser()->id ?? 0);
+        $role = getCurrentUserRole() ?: 'customer';
+        $stocks = $product->stocks->filter(fn ($stock) => !($stock->is_hidden ?? false));
+        $billOffers = BillOffers::forSizes($product, $stocks);
+        $rows = self::activeRows(['productwise', 'batchwise', 'schemewise'])
+            ->sortBy(fn ($row) => array_search($row->discount_type, ['productwise', 'batchwise', 'schemewise'], true));
+        $all = [];
+
+        foreach ($stocks as $stock) {
+            $offers = [];
+            $minQty = max(1, (int) ($stock->min_qty ?? $product->min_qty ?? 1));
+            $lots = valid_batches_for_stock($stock);
+
+            foreach ($rows as $row) {
+                $isScheme = $row->discount_type === 'schemewise';
+                $sheet = $row->sheetPayload();
+                if ($isScheme) {
+                    if (!self::covers($row, $product, $stock, null, $userId, $role)) {
+                        continue;
+                    }
+                    $lotsOnly = $row->batch_id || array_filter((array) ($sheet['batch_ids'] ?? []));
+                    $covered = $lotsOnly ? $lots->filter(fn ($lot) => self::matchesBatch($row, $sheet, $lot)) : $lots;
+                } else {
+                    $covered = ($lots->isEmpty() ? collect([null]) : $lots)
+                        ->filter(fn ($lot) => self::covers($row, $product, $stock, $lot, $userId, $role));
+                    $lotsOnly = $row->discount_type === 'batchwise' || $covered->count() < $lots->count();
+                }
+                if ($covered->isEmpty() && ($lotsOnly || !$isScheme)) {
+                    continue;
+                }
+                $lotNames = $lotsOnly ? $covered->filter()->map(fn ($lot) => trim((string) $lot->batch))->filter()->unique()->implode(', ') : '';
+
+                $last = null;
+                foreach (self::reachableSlabs($row, $role, $minQty) as $slab) {
+                    $text = $isScheme ? self::freeGoodsText($row, $slab, $stock) : self::priceOffText($slab);
+                    // The same offer repeated for a bigger quantity says nothing new.
+                    if ($text === null || $text === $last) {
+                        continue;
+                    }
+                    $last = $slab['until'] > 0 ? null : $text;
+                    $when = $slab['until'] > 0
+                        ? translate('Buy') . ' ' . $slab['start'] . ' - ' . $slab['until']
+                        : translate('Buy') . ' ' . $slab['start'] . ' ' . translate('or more');
+                    $when .= $lotNames !== '' ? ' · ' . translate('Batch') . ' ' . $lotNames : '';
+                    $offers[$row->discount_type . '|' . $text . '|' . $when] = ['kind' => (string) $row->discount_type, 'text' => $text, 'when' => $when];
+                }
+            }
+            $all[(int) $stock->id] = array_merge(array_values($offers), $billOffers[(int) $stock->id] ?? []);
+        }
+
+        return $all;
+    }
+
+    /**
+     * The slabs of a row this customer's order can land on, smallest first, with the quantity each
+     * starts at ('start', never under the smallest order) and ends at ('until', 0 = no end).
+     */
+    private static function reachableSlabs(DiscountMaster $row, string $role, int $minQty): array
+    {
+        $found = [];
+        foreach (self::slabsOf($row) as $slab) {
+            $start = max($minQty, (int) ceil((float) ($slab['qty'] ?? 0)));
+            // Another slab may win at this quantity; only the one that is charged is shown.
+            if (!in_array($slab['role'], ['', $role], true) || self::slabFor($row, $role, $start) !== $slab) {
+                continue;
+            }
+            $found[] = $slab + ['start' => $start, 'until' => (int) floor((float) ($slab['qty_to'] ?? 0))];
+        }
+        usort($found, fn ($a, $b) => $a['start'] <=> $b['start']);
+
+        return $found;
+    }
+
+    /** A price as the shop writes it, without a ".000" ending: for offer texts, not for amounts charged. */
+    public static function shortMoney(float $value): string
+    {
+        $decimals = (int) price_decimal_places();
+        if ($decimals < 1) {
+            return single_price($value);
+        }
+        $point = get_setting('decimal_separator') == 1 ? '.' : ',';
+
+        return preg_replace('/' . preg_quote($point . str_repeat('0', $decimals), '/') . '(?!\d)/u', '', single_price($value), 1);
+    }
+
+    private static function priceOffText(array $slab): ?string
+    {
+        $isPercent = ($slab['value_type'] ?? 'flat') === 'percent';
+        $value = (float) ($slab[$isPercent ? 'percent' : 'amount'] ?? 0);
+        if ($value <= 0) {
+            return null;
+        }
+
+        return $isPercent ? (min(100, $value) + 0) . '% ' . translate('off') : self::shortMoney($value) . ' ' . translate('off each');
+    }
+
+    private static function freeGoodsText(DiscountMaster $row, array $slab, $stock): ?string
+    {
+        $free = (int) floor((float) ($slab['free_qty'] ?? 0));
+        if ($free <= 0 || (float) ($slab['qty'] ?? 0) <= 0) {
+            return null;
+        }
+        $name = '';
+        if ($row->scheme_product_is_same === false && $row->scheme_product_stock_id && (int) $row->scheme_product_stock_id !== (int) $stock->id) {
+            $other = \App\Models\ProductStock::with('product')->find($row->scheme_product_stock_id);
+            if (!$other) {
+                return null;
+            }
+            $name = ' ' . trim(optional($other->product)->getTranslation('name') . ' ' . $other->variant);
+        }
+
+        return ucfirst(translate('Get')) . ' ' . $free . $name . ' ' . translate('free');
     }
 
     /** The Schemewise offers on one size as text, e.g. "Scheme 6+1 free"; empty when there is none. */
@@ -566,6 +728,12 @@ class MasterPricing
         return self::covers($row, $product, $stock, $batch, (int) (self::pricingUser()->id ?? 0), getCurrentUserRole() ?: 'customer');
     }
 
+    /** Whether a row's scope includes this lot for whichever customer and price list the row is for. */
+    public static function rowReaches(DiscountMaster $row, $product, $stock, $batch): bool
+    {
+        return self::covers($row, $product, $stock, $batch, (int) $row->customer_id, trim((string) ($row->sheetPayload()['scope_role'] ?? '')));
+    }
+
     private static function covers(DiscountMaster $row, $product, $stock, $batch, int $userId, string $role): bool
     {
         $sheet = $row->sheetPayload();
@@ -718,8 +886,12 @@ class MasterPricing
      */
     public static function pushBatchMasterToLot(BatchMaster $master): bool
     {
-        if (!Schema::hasTable('product_batches') || $master->removed_at || !$master->status) {
+        if (!Schema::hasTable('product_batches')) {
             return false;
+        }
+        // Switched off or deleted: the shop stops selling it.
+        if ($master->removed_at || !$master->status) {
+            return BatchMaster::extendedColumnsReady() && BatchLots::takeOffSale($master);
         }
 
         $stock = \App\Models\ProductStock::query()->find($master->product_stock_id);
@@ -728,19 +900,11 @@ class MasterPricing
         }
 
         $code = trim((string) $master->batch_code);
-        $lot = null;
-        if ($master->source_product_batch_id) {
-            $lot = \App\Models\ProductBatch::query()
-                ->where('id', $master->source_product_batch_id)
-                ->where('product_stock_id', $master->product_stock_id)
-                ->first();
-        }
-        if (!$lot && $code !== '') {
-            $lot = \App\Models\ProductBatch::query()
-                ->where('product_stock_id', $master->product_stock_id)
-                ->whereRaw('UPPER(TRIM(batch)) = ?', [strtoupper($code)])
-                ->orderByDesc('id')
-                ->first();
+        $lot = BatchLots::lotFor($master);
+        // Switched back on, or added again after a delete: the quantity on the row goes back on sale.
+        if ($lot && (int) $lot->qty <= 0 && (int) $master->source_product_batch_id === (int) $lot->id
+            && $master->wasChanged(['status', 'removed_at'])) {
+            $master->lotQtyBaseline = 0.0;
         }
         if (!$lot && $code === '') {
             return false;

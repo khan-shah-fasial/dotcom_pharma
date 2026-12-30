@@ -271,7 +271,7 @@ class ProductController extends Controller
         (new ProductStockService)->product_duplicate_store($product->stocks, $product_new);
 
         //Store in Product Tax Table
-        (new ProductTaxService)->product_duplicate_store($product->taxes, $product_new);
+        (new ProductTaxService)->product_duplicate_store($product->getRelationValue('taxes'), $product_new);
 
         // Product Categories
         foreach($product_new->product_categories as $product_category){

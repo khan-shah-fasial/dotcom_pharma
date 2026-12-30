@@ -80,9 +80,12 @@ class ProductController extends Controller
 
     public function taxMasterLookup(Request $request)
     {
-        $row = TaxMaster::lookupByHsn(trim((string) $request->input('hsn')));
+        $row = \App\Services\MasterTax::lookup((string) $request->input('hsn'));
         if ($row && ($row['kind_label'] ?? '') !== '') {
             $row['kind_label'] = translate($row['kind_label']);
+        }
+        if ($row && $row['source']) {
+            $row['source'] = translate($row['source']);
         }
 
         return response()->json($row ?? ['found' => false]);
@@ -696,16 +699,6 @@ class ProductController extends Controller
             $product->groups()->attach($request->group_ids);
         }
 
-        //VAT & Tax
-        if ($request->tax_id) {
-            $this->productTaxService->store($request->only([
-                'tax_id',
-                'tax',
-                'tax_type',
-                'product_id'
-            ]));
-        }
-
         //Flash Deal
         $this->productFlashDealService->store($request->only([
             'flash_deal_id',
@@ -974,17 +967,6 @@ class ProductController extends Controller
             'flash_discount_type'
         ]), $product);
 
-        //VAT & Tax
-        if ($request->tax_id) {
-            $product->taxes()->delete();
-            $this->productTaxService->store($request->only([
-                'tax_id',
-                'tax',
-                'tax_type',
-                'product_id'
-            ]));
-        }
-
         // Frequently Bought Products
         $product->frequently_bought_products()->delete();
         $this->frequentlyBoughtProductService->store($request->only([
@@ -1083,7 +1065,7 @@ class ProductController extends Controller
         $this->productStockService->product_duplicate_store($product->stocks, $product_new);
 
         //VAT & Tax
-        $this->productTaxService->product_duplicate_store($product->taxes, $product_new);
+        $this->productTaxService->product_duplicate_store($product->getRelationValue('taxes'), $product_new);
 
         // Product Categories
         foreach ($product->product_categories as $product_category) {

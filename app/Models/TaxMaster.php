@@ -110,6 +110,12 @@ class TaxMaster extends Model
         'status' => 'boolean',
     ];
 
+    protected static function booted(): void
+    {
+        static::saved(fn () => \App\Services\MasterTax::changed());
+        static::deleted(fn () => \App\Services\MasterTax::changed());
+    }
+
     public static function tableReady(): bool
     {
         try {

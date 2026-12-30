@@ -103,13 +103,6 @@ class ProductController extends Controller
             $product->groups()->attach($request->group_ids);
         }
 
-        //VAT & Tax
-        if ($request->tax_id) {
-            $this->productTaxService->store($request->only([
-                'tax_id', 'tax', 'tax_type', 'product_id'
-            ]));
-        }
-
         //Product Stock
         $this->productStockService->store($request->only([
             'colors_active', 'colors', 'choice_no', 'unit_price', 'sku', 'current_stock', 'scheme', 'product_id'
@@ -201,15 +194,6 @@ class ProductController extends Controller
             $this->productStockService->store($stockData, $product);
         } else {
             $this->productStockService->update($stockData, $product);
-        }
-
-        //VAT & Tax
-        if ($request->tax_id) {
-            $product->taxes()->delete();
-            $request->merge(['product_id' => $product->id]);
-            $this->productTaxService->store($request->only([
-                'tax_id', 'tax', 'tax_type', 'product_id'
-            ]));
         }
 
         // Frequently Bought Products
@@ -357,7 +341,7 @@ class ProductController extends Controller
         $this->productStockService->product_duplicate_store($product->stocks, $product_new);
 
         //VAT & Tax
-        $this->productTaxService->product_duplicate_store($product->taxes, $product_new);
+        $this->productTaxService->product_duplicate_store($product->getRelationValue('taxes'), $product_new);
 
         // Product Categories
         foreach($product->product_categories as $product_category){
@@ -447,5 +431,11 @@ class ProductController extends Controller
     private function ownProduct($id): Product
     {
         return Product::where('user_id', Auth::id())->findOrFail($id);
+    }
+
+    /** The tax shown under the HSN box; same answer as the admin product form. */
+    public function taxMasterLookup(Request $request)
+    {
+        return app(\App\Http\Controllers\ProductController::class)->taxMasterLookup($request);
     }
 }

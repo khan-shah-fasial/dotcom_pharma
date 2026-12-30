@@ -369,6 +369,7 @@ class DiscountMasterController extends Controller
 
         $batches = ProductBatch::query()
             ->with(['stock', 'product'])
+            ->whereNotIn('id', \App\Services\BatchLots::deletedLotIds())
             ->when($query !== '', function ($builder) use ($query) {
                 $like = '%' . $query . '%';
                 $builder->where(function ($nested) use ($like) {
@@ -459,7 +460,8 @@ class DiscountMasterController extends Controller
             'import' => ['locked' => false, 'ids' => [], 'names' => '', 'source' => null],
             'manufactured' => ['locked' => false, 'ids' => [], 'names' => '', 'source' => null],
         ];
-        $batches = $stock ? $stock->batches->sortBy('batch')->values() : collect();
+        $deleted = $stock ? \App\Services\BatchLots::deletedLotIds((int) $stock->id) : [];
+        $batches = $stock ? $stock->batches->reject(fn ($lot) => in_array((int) $lot->id, $deleted, true))->sortBy('batch')->values() : collect();
         if ($batches->isEmpty() && $batch) {
             $batches = collect([$batch]);
         }

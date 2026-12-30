@@ -254,7 +254,8 @@ Route::group(['prefix' => 'admin', 'middleware' => ['auth', 'admin', 'prevent-ba
         Route::post('/batch-masters/adjust/{id}', 'adjustStore')->name('batch_masters.adjust.store');
         Route::get('/batch-masters/{id}/edit', 'edit')->name('batch_masters.edit');
         Route::put('/batch-masters/{id}', 'update')->name('batch_masters.update');
-        Route::get('/batch-masters/destroy/{id}', 'destroy')->name('batch_masters.destroy');
+        Route::delete('/batch-masters/lots/{lot}', 'destroyLot')->name('batch_masters.lots.destroy');
+        Route::delete('/batch-masters/{id}', 'destroy')->name('batch_masters.destroy');
     });
 
     // Digital Product

@@ -1046,11 +1046,9 @@ class OrderPlacementService
 
     protected function isProductTaxFree(Product $product): bool
     {
-        if (\App\Models\TaxMaster::tableReady() && !empty($product->product_hsn)) {
-            $hsnLookup = \App\Models\TaxMaster::lookupByHsn((string) $product->product_hsn);
-            if ($hsnLookup && !empty($hsnLookup['kind'])) {
-                return \App\Models\TaxMaster::zeroRateKind((string) $hsnLookup['kind']);
-            }
+        $master = MasterTax::lookup($product->product_hsn);
+        if ($master && !empty($master['kind']) && $master['source']) {
+            return \App\Models\TaxMaster::zeroRateKind((string) $master['kind']);
         }
 
         $taxSum = 0.0;

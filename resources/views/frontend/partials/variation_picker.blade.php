@@ -70,6 +70,8 @@
                         left = under(path, depth);
                     }
                     picked.value = left[0].stock_id;
+                    // The offers box under the picker follows the size.
+                    box.dispatchEvent(new CustomEvent('size-picked', { bubbles: true, detail: picked.value }));
                 }
 
                 function row(options, wanted, path, depth, count) {

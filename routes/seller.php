@@ -20,6 +20,7 @@ Route::group(['namespace' => 'App\Http\Controllers\Seller', 'prefix' => 'seller'
 
     // Product
     Route::controller(ProductController::class)->group(function () {
+        Route::get('/products/tax-master-lookup', 'taxMasterLookup')->name('products.tax_master_lookup');
         Route::get('/products', 'index')->name('products');
         Route::get('/product/create', 'create')->name('products.create');
         Route::post('/products/store/', 'store')->name('products.store');

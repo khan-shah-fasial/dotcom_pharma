@@ -431,11 +431,10 @@
     $invoiceCurrency = $invoiceCurrency ?: $systemCurrency;
     $invoiceCurrencySymbol = optional($invoiceCurrency)->symbol ?: optional($systemCurrency)->symbol;
     $invoiceExchangeRate = $order->quote_currency_exchange_rate ?: optional($invoiceCurrency)->exchange_rate ?: optional($systemCurrency)->exchange_rate ?: 1;
-    $systemExchangeRate = optional($systemCurrency)->exchange_rate ?: 1;
-    $invoicePrice = function ($price) use ($invoiceCurrencyCode, $invoiceCurrencySymbol, $invoiceExchangeRate, $systemCurrency, $systemExchangeRate) {
+    $invoicePrice = function ($price) use ($invoiceCurrencyCode, $invoiceCurrencySymbol, $invoiceExchangeRate, $systemCurrency) {
         $price = (float) $price;
         if ($invoiceCurrencyCode && $invoiceCurrencyCode !== optional($systemCurrency)->code) {
-            $price = ($price / (float) $systemExchangeRate) * (float) $invoiceExchangeRate;
+            $price = price_at_rate($price, $invoiceExchangeRate);
         }
         $decimals = price_decimal_places($invoiceCurrencyCode, $invoiceCurrencySymbol);
         if (get_setting('decimal_separator') == 1) {
