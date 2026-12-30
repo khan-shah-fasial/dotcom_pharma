@@ -102,6 +102,7 @@ class BillOffers
                 if (($slab['percent'] ?? $slab['amount']) > 0) {
                     $offers[] = MasterPricing::offerLine($row, trim((string) ($row->sheetPayload()['scope_role'] ?? '')), [
                         'applies_to' => $limited ? $label : translate('Whole bill'),
+                        'whole_bill' => !$limited,
                         'quantity' => self::when($slab, (bool) $limited),
                         'discount' => self::text($row, $slab),
                     ]);

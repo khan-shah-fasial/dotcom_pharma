@@ -56,7 +56,13 @@ class ProductFormAllDiscountsTest extends TestCase
         $stock = $product->stocks->firstWhere('id', $stock->id);
         $kinds = ['productwise', 'batchwise', 'schemewise', 'amount_wise', 'couponwise', 'pointwise'];
         $this->assertEqualsCanonicalizing($kinds, array_column(MasterPricing::offersForStock($product, $stock), 'kind'));
-        $this->assertEqualsCanonicalizing($kinds, array_column(MasterPricing::allOffersForProduct($product), 'kind'));
+        $list = MasterPricing::discountsByVariant($product);
+        $this->assertCount(1, $list['groups']);
+        $this->assertSame([str_replace('_', ' ', trim($stock->variant))], $list['groups'][0]['variants']);
+        $this->assertSame(array_slice($kinds, 0, 3), array_column($list['groups'][0]['offers'], 'kind'));
+        $this->assertSame(['', $lot->batch, $lot->batch], array_column($list['groups'][0]['offers'], 'batch'));
+        $this->assertEqualsCanonicalizing(array_slice($kinds, 3), array_column($list['bill'], 'kind'));
+        $this->assertCount($product->stocks->count() - 1, $list['none']);
         $this->assertEqualsCanonicalizing(array_slice($kinds, 0, 3), array_column(MasterPricing::offersForLot($product, $stock, $lot), 'kind'));
 
         $page = $this->get(route('products.admin.edit', ['id' => $product->id, 'lang' => 'en']))->assertOk();

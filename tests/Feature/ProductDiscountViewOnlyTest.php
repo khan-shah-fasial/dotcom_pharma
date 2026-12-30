@@ -112,7 +112,7 @@ class ProductDiscountViewOnlyTest extends TestCase
         $batchBefore = DB::table('product_batches')->where('id', $batch->id)->first($batchColumns);
 
         $page = $this->get(route('products.admin.edit', ['id' => $product->id, 'lang' => env('DEFAULT_LANGUAGE', 'en')]))->assertOk();
-        $page->assertSeeInOrder(['id="discount-view-only"', 'QA-VIEW-1', '12+', '6%', '7.5%', 'not used'], false);
+        $page->assertSeeInOrder(['id="discount-view-only"', '6%', 'QA-VIEW-1', '12+', '7.5%', 'not used'], false);
         $form = $this->fields($page->getContent(), "//form[@id='choice_form']");
         // The tag editor and the category tree fill these in by script in the browser.
         $form['tags'] = [json_encode(array_map(fn ($tag) => ['value' => $tag], array_filter(explode(',', (string) $product->tags))))];

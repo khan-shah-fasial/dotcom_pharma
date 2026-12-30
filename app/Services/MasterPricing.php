@@ -261,10 +261,14 @@ class MasterPricing
             $sheet = $row->sheetPayload();
             $scopeRole = trim((string) ($sheet['scope_role'] ?? ''));
             $variants = [];
+            $codes = [];
             foreach ($stocks as $stock) {
                 foreach ($stock->batches->isEmpty() ? [null] : $stock->batches as $batch) {
                     if (self::covers($row, $product, $stock, $batch, (int) $row->customer_id, $scopeRole)) {
                         $label = trim((string) $stock->variant) ?: translate('This product');
+                        if ($row->discount_type === 'batchwise' && $batch) {
+                            $codes[] = $batch->batch ?: '-';
+                        }
                         $variants[] = $row->discount_type === 'batchwise' && $batch
                             ? $label . ' (' . translate('Batch') . ' ' . ($batch->batch ?: '-') . ')'
                             : $label;
@@ -290,6 +294,7 @@ class MasterPricing
                 $to = (float) ($slab['qty_to'] ?? 0);
                 $offers[] = self::offerLine($row, $role, [
                     'applies_to' => implode(', ', $variants),
+                    'batch' => implode(', ', array_unique($codes)),
                     'quantity' => $to > 0 ? ($from + 0) . ' - ' . ($to + 0) : (max(1, $from) + 0) . '+',
                     'discount' => $isPercent ? ($value + 0) . '%' : single_price($value),
                 ]);
@@ -313,12 +318,14 @@ class MasterPricing
                 continue;
             }
             $label = trim((string) $stock->variant) ?: translate('This product');
+            $codes = '';
             if ($row->batch_id || array_filter((array) ($sheet['batch_ids'] ?? []))) {
                 $lots = $stock->batches->filter(fn ($batch) => self::matchesBatch($row, $sheet, $batch));
                 if ($lots->isEmpty()) {
                     continue;
                 }
-                $label .= ' (' . translate('Batch') . ' ' . $lots->map(fn ($batch) => $batch->batch ?: '-')->implode(', ') . ')';
+                $codes = $lots->map(fn ($batch) => $batch->batch ?: '-')->implode(', ');
+                $label .= ' (' . translate('Batch') . ' ' . $codes . ')';
             }
             foreach (self::slabsOf($row) as $slab) {
                 $buy = (float) ($slab['qty'] ?? 0);
@@ -329,6 +336,7 @@ class MasterPricing
                 $role = $slab['role'] ?: $scopeRole;
                 $offers[] = self::offerLine($row, $role, [
                     'applies_to' => $label,
+                    'batch' => $codes,
                     'quantity' => ($buy + 0) . '+',
                     'discount' => translate('Buy') . ' ' . ($buy + 0) . ', ' . translate('get') . ' ' . $free . ' ' . translate('free'),
                 ]);
@@ -350,19 +358,41 @@ class MasterPricing
         ));
     }
 
-    /** Every Discount Master offer on the product today, of all types; an offer on several sizes is one line. */
-    public static function allOffersForProduct($product): array
+    /**
+     * Every Discount Master offer on the product today, variant by variant, for the main list of the
+     * product form. Variants with exactly the same offers share one group. Offers on the whole bill
+     * are the same for all of them, so they are listed once.
+     *
+     * @return array{groups: array<int, array{variants: string[], offers: array}>, bill: array, none: string[]}
+     */
+    public static function discountsByVariant($product): array
     {
-        $offers = self::offersForProduct($product);
-        $others = $product->stocks->flatMap(fn ($stock) => array_filter(
-            self::offersForStock($product, $stock),
-            fn ($offer) => !in_array($offer['kind'], ['productwise', 'batchwise'], true)
-        ))->groupBy(fn ($offer) => implode('|', [$offer['id'], $offer['price_list'], $offer['quantity'], $offer['discount']]));
-        foreach ($others as $same) {
-            $offers[] = ['applies_to' => $same->pluck('applies_to')->unique()->implode(', ')] + $same->first();
+        $order = array_flip(['productwise', 'batchwise', 'schemewise', 'amount_wise', 'couponwise', 'pointwise']);
+        $list = ['groups' => [], 'bill' => [], 'none' => []];
+        foreach ($product->stocks as $stock) {
+            $name = str_replace('_', ' ', trim((string) $stock->variant)) ?: translate('This product');
+            $own = [];
+            foreach (self::joinPriceLists(self::offersForStock($product, $stock)) as $offer) {
+                if ($offer['whole_bill'] ?? false) {
+                    $list['bill'][$offer['id'] . '|' . $offer['quantity'] . '|' . $offer['discount']] = $offer;
+                } else {
+                    unset($offer['applies_to']); // the group says which variant
+                    $own[] = $offer;
+                }
+            }
+            if ($own === []) {
+                $list['none'][] = $name;
+                continue;
+            }
+            usort($own, fn ($a, $b) => [$order[$a['kind']] ?? 9, $b['id']] <=> [$order[$b['kind']] ?? 9, $a['id']]);
+            $key = md5(json_encode($own));
+            $list['groups'][$key]['variants'][] = $name;
+            $list['groups'][$key]['offers'] = $own;
         }
+        $list['groups'] = array_values($list['groups']);
+        $list['bill'] = array_values($list['bill']);
 
-        return $offers;
+        return $list;
     }
 
     /** The same discount for several price lists as one line that names them together. */
@@ -382,8 +412,11 @@ class MasterPricing
             'code' => (string) $row->discount_code,
             'kind' => (string) $row->discount_type,
             'type' => $row->discountTypeLabel(),
+            'batch' => '',
             'price_list' => $role === '' ? translate('All') : (DiscountMaster::ROLE_KEYS[$role] ?? $role),
             'customer' => $row->customer_id ? $row->customerDisplayName() : '',
+            'starts' => optional($row->from_date)->format('d-m-Y') ?: '',
+            'ends' => optional($row->to_date)->format('d-m-Y') ?: '',
             'dates' => (optional($row->from_date)->format('d-m-Y') ?: '-') . ' ' . translate('to') . ' ' . (optional($row->to_date)->format('d-m-Y') ?: '-'),
         ];
     }
