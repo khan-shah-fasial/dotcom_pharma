@@ -1464,31 +1464,9 @@ class HomeController extends Controller
         // Only sizes the picker can show: an old size outside the tree cannot be picked.
         $pickable = \App\Services\VariationTree::fromProduct($product, true)['paths'];
 
-        $lowestPrice = null;
-        $lowestPriceVariant = null;
-        $lowestPriceBatchId = null;
-        $lowestPriceVariantString = null;
-        $lowestHasBatchOffer = false;
+        $opening = opening_size($product, $product->stocks->filter(fn ($stock) => isset($pickable[$stock->id])));
 
-        foreach ($product->stocks as $stock) {
-            if ($stock->is_hidden || !isset($pickable[$stock->id])) {
-                continue;
-            }
-
-            $resolved = resolveLowestListingPriceForStock($product, $stock, 1);
-            $candidatePrice = (float) ($resolved['sale_price'] ?? 0);
-
-            // Same rule as getLowestPriceStock(): a size with no price is used only when no size has one.
-            if ($lowestPrice === null || ($candidatePrice > 0 && ($lowestPrice <= 0 || $candidatePrice < $lowestPrice))) {
-                $lowestPrice = $candidatePrice;
-                $lowestPriceVariant = $stock;
-                $lowestPriceBatchId = $resolved['batch_id'] ?? null;
-                $lowestPriceVariantString = $stock->variant;
-                $lowestHasBatchOffer = (bool) ($resolved['has_batch_offer'] ?? false);
-            }
-        }
-
-        if (!$lowestPriceVariant) {
+        if (!$opening) {
             return response()->json([
                 'success' => false,
                 'message' => 'No variants found'
@@ -1497,11 +1475,11 @@ class HomeController extends Controller
 
         return response()->json([
             'success' => true,
-            'variant' => $lowestPriceVariantString,
-            'batch_id' => $lowestPriceBatchId,
-            'price' => $lowestPrice,
-            'has_batch_offer' => $lowestHasBatchOffer,
-            'product_stock_id' => $lowestPriceVariant->id,
+            'variant' => $opening['stock']->variant,
+            'batch_id' => $opening['resolved']['batch_id'] ?? null,
+            'price' => (float) ($opening['resolved']['sale_price'] ?? 0),
+            'has_batch_offer' => (bool) ($opening['resolved']['has_batch_offer'] ?? false),
+            'product_stock_id' => $opening['stock']->id,
         ]);
     }
 

@@ -135,12 +135,12 @@ class SizeOffersBoxTest extends TestCase
         }
     }
 
-    public function test_the_page_does_not_open_on_a_size_that_has_no_price(): void
+    public function test_the_page_opens_on_a_size_that_has_a_price_and_stock(): void
     {
         $product = \App\Models\Product::where('variant_product', 1)->where('published', 1)->where('auction_product', 0)
-            ->has('stocks', '>=', 2)->with('stocks.batches')->orderBy('id')->get()
+            ->has('stocks', '>=', 3)->with('stocks.batches')->orderBy('id')->get()
             ->first(fn ($product) => $product->stocks->where('is_hidden', 0)
-                ->filter(fn ($stock) => (float) (resolveLowestListingPriceForStock($product, $stock, 1)['sale_price'] ?? 0) > 0)->count() >= 2);
+                ->filter(fn ($stock) => valid_batches_for_stock($stock)->isNotEmpty() && (float) (resolveLowestListingPriceForStock($product, $stock, 1)['sale_price'] ?? 0) > 0)->count() >= 3);
         $cheapest = getLowestPriceStock($product);
         $none = json_encode(array_fill_keys(\App\Services\MasterPricing::PRICE_LISTS, 0));
         \Illuminate\Support\Facades\DB::table('product_batches')->where('product_stock_id', $cheapest->id)->update(['role_price' => $none]);
@@ -157,5 +157,11 @@ class SizeOffersBoxTest extends TestCase
         $this->assertTrue($picked['success']);
         $this->assertNotSame($cheapest->id, $picked['product_stock_id']);
         $this->assertGreaterThan(0, $picked['price']);
+
+        // Now that size sells out: the page moves on to one that can be bought.
+        \Illuminate\Support\Facades\DB::table('product_batches')->where('product_stock_id', $picked['product_stock_id'])->update(['qty' => 0]);
+        $next = $this->post(route('products.lowest_price_variant_batch'), ['id' => $product->id])->assertOk()->json();
+        $this->assertNotContains($next['product_stock_id'], [$cheapest->id, $picked['product_stock_id']]);
+        $this->assertGreaterThan(0, $next['price']);
     }
 }

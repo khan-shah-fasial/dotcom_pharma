@@ -2200,6 +2200,35 @@ if (!function_exists('parseVariantForSelection')) {
     }
 }
 
+if (!function_exists('opening_size')) {
+    /**
+     * The size a product page opens on: the cheapest one that can be bought now. A size with a price but
+     * no stock comes next, and one with no price ("Price on request") last.
+     *
+     * @return array{stock: \App\Models\ProductStock, resolved: array}|null
+     */
+    function opening_size($product, $stocks): ?array
+    {
+        $best = null;
+        $bestRank = null;
+        foreach ($stocks as $stock) {
+            if ($stock->is_hidden) {
+                continue;
+            }
+            $resolved = resolveLowestListingPriceForStock($product, $stock, 1);
+            $price = (float) ($resolved['sale_price'] ?? 0);
+            $inStock = valid_batches_for_stock($stock)->isNotEmpty() || ($stock->batches->isEmpty() && (int) $stock->qty > 0);
+            $rank = [$price > 0 ? ($inStock ? 0 : 1) : 2, $price];
+            if ($bestRank === null || $rank < $bestRank) {
+                $best = ['stock' => $stock, 'resolved' => $resolved];
+                $bestRank = $rank;
+            }
+        }
+
+        return $best;
+    }
+}
+
 /**
  * Find the stock with the lowest price (considering batches) for a product
  * Returns the stock object with lowest price, or null if no stocks
@@ -2221,25 +2250,7 @@ if (!function_exists('getLowestPriceStock')) {
                 $product->load(['stocks.batches']);
             }
             
-            $lowestPriceStock = null;
-            $lowestPrice = null;
-            
-            foreach ($product->stocks as $stock) {
-                if ($stock->is_hidden) {
-                    continue;
-                }
-
-                $resolved = resolveLowestListingPriceForStock($product, $stock, 1);
-                $stockSalePrice = (float) ($resolved['sale_price'] ?? 0);
-
-                // A size with no price ("Price on request") is not the cheapest one: it is used only when no size has a price.
-                if ($lowestPrice === null || ($stockSalePrice > 0 && ($lowestPrice <= 0 || $stockSalePrice < $lowestPrice))) {
-                    $lowestPrice = $stockSalePrice;
-                    $lowestPriceStock = $stock;
-                }
-            }
-            
-            return $lowestPriceStock;
+            return opening_size($product, $product->stocks)['stock'] ?? null;
         });
     }
 }
