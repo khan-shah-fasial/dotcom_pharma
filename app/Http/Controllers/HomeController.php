@@ -1478,7 +1478,8 @@ class HomeController extends Controller
             $resolved = resolveLowestListingPriceForStock($product, $stock, 1);
             $candidatePrice = (float) ($resolved['sale_price'] ?? 0);
 
-            if ($lowestPrice === null || $candidatePrice < $lowestPrice) {
+            // Same rule as getLowestPriceStock(): a size with no price is used only when no size has one.
+            if ($lowestPrice === null || ($candidatePrice > 0 && ($lowestPrice <= 0 || $candidatePrice < $lowestPrice))) {
                 $lowestPrice = $candidatePrice;
                 $lowestPriceVariant = $stock;
                 $lowestPriceBatchId = $resolved['batch_id'] ?? null;

@@ -150,5 +150,12 @@ class SizeOffersBoxTest extends TestCase
         $opens = getLowestPriceStock($product->fresh()->load('stocks.batches'));
         $this->assertNotSame($cheapest->id, $opens->id);
         $this->assertGreaterThan(0, resolveLowestListingPriceForStock($product, $opens, 1)['sale_price']);
+
+        // The request the page itself makes to pick its first size.
+        $this->withoutMiddleware(\App\Http\Middleware\VerifyCsrfToken::class);
+        $picked = $this->post(route('products.lowest_price_variant_batch'), ['id' => $product->id])->assertOk()->json();
+        $this->assertTrue($picked['success']);
+        $this->assertNotSame($cheapest->id, $picked['product_stock_id']);
+        $this->assertGreaterThan(0, $picked['price']);
     }
 }
