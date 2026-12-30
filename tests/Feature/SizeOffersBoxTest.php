@@ -134,4 +134,21 @@ class SizeOffersBoxTest extends TestCase
             $this->assertStringContainsString('5', substr(MasterPricing::shortMoney(2.5), -3));
         }
     }
+
+    public function test_the_page_does_not_open_on_a_size_that_has_no_price(): void
+    {
+        $product = \App\Models\Product::where('variant_product', 1)->where('published', 1)->where('auction_product', 0)
+            ->has('stocks', '>=', 2)->with('stocks.batches')->orderBy('id')->get()
+            ->first(fn ($product) => $product->stocks->where('is_hidden', 0)
+                ->filter(fn ($stock) => (float) (resolveLowestListingPriceForStock($product, $stock, 1)['sale_price'] ?? 0) > 0)->count() >= 2);
+        $cheapest = getLowestPriceStock($product);
+        $none = json_encode(array_fill_keys(\App\Services\MasterPricing::PRICE_LISTS, 0));
+        \Illuminate\Support\Facades\DB::table('product_batches')->where('product_stock_id', $cheapest->id)->update(['role_price' => $none]);
+        \Illuminate\Support\Facades\DB::table('product_stocks')->where('id', $cheapest->id)->update(['role_price' => $none, 'price' => 0]);
+        \App\Services\MasterPricing::bumpVersion();
+
+        $opens = getLowestPriceStock($product->fresh()->load('stocks.batches'));
+        $this->assertNotSame($cheapest->id, $opens->id);
+        $this->assertGreaterThan(0, resolveLowestListingPriceForStock($product, $opens, 1)['sale_price']);
+    }
 }

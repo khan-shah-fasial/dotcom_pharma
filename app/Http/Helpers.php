@@ -2232,7 +2232,8 @@ if (!function_exists('getLowestPriceStock')) {
                 $resolved = resolveLowestListingPriceForStock($product, $stock, 1);
                 $stockSalePrice = (float) ($resolved['sale_price'] ?? 0);
 
-                if ($lowestPrice === null || $stockSalePrice < $lowestPrice) {
+                // A size with no price ("Price on request") is not the cheapest one: it is used only when no size has a price.
+                if ($lowestPrice === null || ($stockSalePrice > 0 && ($lowestPrice <= 0 || $stockSalePrice < $lowestPrice))) {
                     $lowestPrice = $stockSalePrice;
                     $lowestPriceStock = $stock;
                 }
