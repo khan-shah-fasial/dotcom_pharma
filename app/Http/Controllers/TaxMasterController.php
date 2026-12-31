@@ -193,6 +193,7 @@ class TaxMasterController extends Controller
         }
 
         $stocks = ProductStock::query()
+            ->notRemoved()
             ->with('product')
             ->when($productId > 0, function ($builder) use ($productId) {
                 $builder->where('product_id', $productId);

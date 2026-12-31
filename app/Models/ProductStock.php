@@ -10,6 +10,12 @@ class ProductStock extends Model
 {
     use PreventDemoModeChanges;
 
+    /**
+     * is_hidden of a size deleted on the product form while masters, carts or orders still use it. To the
+     * shop it is a hidden size; the form leaves it out, and the masters show it as "Removed".
+     */
+    public const REMOVED = 2;
+
     // protected $fillable = ['product_id', 'variant', 'sku', 'price', 'per_piece_price', 'qty', 'image'];
     // protected $fillable = ['product_id', 'variant', 'sku', 'price','mrp_price','mrp_role_price','dimension','length','width','height','weight','count','qty', 'image'];
     // protected $fillable = ['product_id', 'variant', 'sku', 'price','mrp_price','mrp_role_price','length','width','height','weight','count','qty', 'image'];
@@ -58,6 +64,25 @@ class ProductStock extends Model
         return $this->hasMany(WholesalePrice::class);
     }
 
+    public function isRemoved(): bool
+    {
+        // Past the boolean cast, which turns every kind of hidden into true.
+        return (int) ($this->attributes['is_hidden'] ?? 0) === self::REMOVED;
+    }
+
+    /** Written straight to the row: the boolean cast sees no change from hidden to removed. */
+    public function setHiddenState(int $state): void
+    {
+        static::whereKey($this->getKey())->update(['is_hidden' => $state]);
+        $this->attributes['is_hidden'] = $state;
+        $this->syncOriginalAttribute('is_hidden');
+    }
+
+    public function scopeNotRemoved($query)
+    {
+        return $query->where($this->getTable() . '.is_hidden', '!=', self::REMOVED);
+    }
+
     public function batches()
     {
         return $this->hasMany(ProductBatch::class, 'product_stock_id');
@@ -96,6 +121,13 @@ class ProductStock extends Model
 
     public function expandedVariantLabel(): string
     {
+        $label = $this->variantDetails();
+
+        return $this->isRemoved() ? trim($label . ' [' . translate('Removed') . ']') : $label;
+    }
+
+    private function variantDetails(): string
+    {
         $variant = trim((string) $this->variant);
         if ($variant === '') {
             return '';
@@ -131,7 +163,7 @@ class ProductStock extends Model
 
     public function hasExpandedVariantInfo(): bool
     {
-        $expanded = $this->expandedVariantLabel();
+        $expanded = $this->variantDetails();
         if ($expanded === '') {
             return false;
         }

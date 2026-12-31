@@ -68,7 +68,13 @@ class ShipmentPackage
      */
     public static function stockForLine($detail)
     {
-        return static::stockFor($detail->product, $detail->variation) ?? $detail->batch?->stock;
+        $lotStock = $detail->batch?->stock;
+        if ($lotStock?->isRemoved()) {
+            // Deleted since, and another size may have its name now.
+            return $lotStock;
+        }
+
+        return static::stockFor($detail->product, $detail->variation) ?? $lotStock;
     }
 
     /** Net weight of one piece in kg from the master, or null when it holds no usable weight. */

@@ -678,6 +678,14 @@
                             <div class="w-100">
                                 @include('backend.product.products.partials.variation_tree')
 
+                                <!-- The sizes of the trees above -->
+                                <div class="price-stocks-sku-scroll">
+                                    <div class="sku_combination" id="sku_combination">
+
+                                    </div>
+                                </div>
+                                <br>
+
                                 <!-- Unit price -->
                                 <div class="form-group row d-none">
                                     <label class="col-md-3 col-from-label">{{translate('Unit price')}} <span class="text-danger">*</span></label>
@@ -721,13 +729,6 @@
                                     </div>
                                 </div>
 
-                                <br>
-                                <!-- sku combination -->
-                                <div class="price-stocks-sku-scroll">
-                                    <div class="sku_combination" id="sku_combination">
-
-                                    </div>
-                                </div>
                             </div>
 
                             <!-- Low Stock Quantity -->

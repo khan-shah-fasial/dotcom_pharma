@@ -623,6 +623,12 @@ margin-left: 42px;
                             <div class="w-100">
                                 @include('backend.product.products.partials.variation_tree', ['product' => null])
 
+                                <!-- The sizes of the trees above -->
+                                <div class="sku_combination" id="sku_combination">
+
+                                </div>
+                                <br>
+
                                 <!-- Unit price -->
                                 <div class="form-group row d-none">
                                     <label class="col-md-3 col-from-label">{{translate('Unit price (PTs)')}} <span class="text-danger h5">*</span></label>
@@ -663,11 +669,6 @@ margin-left: 42px;
                                         <input type="text" placeholder="{{ translate('External link button text') }}" name="external_link_btn" value="{{ old('external_link_btn') }}" class="form-control">
                                         <small class="text-muted">{{translate('Leave it blank if you do not use external site link')}}</small>
                                     </div>
-                                </div>
-                                <br>
-                                <!-- sku combination -->
-                                <div class="sku_combination" id="sku_combination">
-
                                 </div>
                             </div>
 

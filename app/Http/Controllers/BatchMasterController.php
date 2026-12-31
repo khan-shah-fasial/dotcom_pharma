@@ -672,6 +672,7 @@ class BatchMasterController extends Controller
         $query = trim((string) $request->input('q'));
 
         $stocks = ProductStock::query()
+            ->notRemoved()
             ->with('product.brand')
             ->when($query !== '', function ($builder) use ($query) {
                 $like = '%' . $query . '%';

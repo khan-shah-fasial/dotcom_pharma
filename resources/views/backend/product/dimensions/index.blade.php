@@ -422,7 +422,9 @@
                                     </span>
                                 @endif
                                 <span class="text-red">{{ $product?->name }}</span>
-                                @if($stock->is_hidden)
+                                @if($stock->isRemoved())
+                                    <span class="badge badge-inline badge-soft-danger">{{ translate('Removed') }}</span>
+                                @elseif($stock->is_hidden)
                                     <span class="badge badge-inline badge-soft-secondary">{{ translate('Hidden') }}</span>
                                 @endif
                             </td>

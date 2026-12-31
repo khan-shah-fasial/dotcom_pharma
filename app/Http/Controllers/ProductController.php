@@ -27,6 +27,7 @@ use App\Services\ProductTaxService;
 use App\Services\ProductFlashDealService;
 use App\Services\ProductStockService;
 use App\Services\VariationTree;
+use App\Services\VariationUse;
 use App\Services\FrequentlyBoughtProductService;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Redirect;
@@ -72,7 +73,7 @@ class ProductController extends Controller
         $this->middleware(['permission:show_all_products'])->only('all_products');
         $this->middleware(['permission:show_in_house_products'])->only('admin_products');
         $this->middleware(['permission:show_seller_products'])->only('seller_products');
-        $this->middleware(['permission:product_edit'])->only('admin_product_edit', 'seller_product_edit');
+        $this->middleware(['permission:product_edit'])->only('admin_product_edit', 'seller_product_edit', 'variationDelete');
         $this->middleware(['permission:product_duplicate'])->only('duplicate');
         $this->middleware(['permission:product_delete'])->only('destroy');
         $this->middleware(['permission:set_category_wise_discount'])->only('categoriesWiseProductDiscount');
@@ -1232,6 +1233,43 @@ class ProductController extends Controller
         }
 
         return view('backend.product.products.partials.variation_sizes', compact('leaves', 'error', 'product'));
+    }
+
+    /**
+     * The box shown before saved sizes are deleted: what goes, what stays, and where they have data.
+     * With "level", the level below one value is taken off, and one of its sizes carries on as that value.
+     */
+    public function variationDelete(Request $request)
+    {
+        $product = Product::with('stocks.batches')->findOrFail($request->id);
+        $paths = VariationTree::fromProduct($product)['paths'];
+        $ids = array_values(array_intersect(array_map('intval', (array) $request->input('stock_ids')), array_keys($paths)));
+        abort_if($ids === [], 404);
+
+        $sizes = $product->stocks->whereIn('id', $ids)->map(fn ($stock) => [
+            'id' => (int) $stock->id,
+            'name' => VariationTree::fullName($paths[$stock->id]),
+            'path' => $paths[$stock->id],
+            'sku' => trim((string) $stock->sku, " -"),
+            'image' => $stock->image ?: $product->thumbnail_img,
+            'pieces' => VariationUse::pieces($stock),
+            'uses' => VariationUse::of($product, $stock),
+        ])->sortByDesc(fn ($size) => [$size['pieces'], count($size['uses']), -$size['id']])->values();
+
+        $level = null;
+        if ($request->boolean('level')) {
+            $depth = (int) $request->input('depth');
+            abort_if($depth < 1 || $sizes->contains(fn ($size) => count($size['path']) <= $depth), 404);
+            $path = $sizes[0]['path'];
+            $level = [
+                'stays' => VariationTree::fullName(array_slice($path, 0, $depth)),
+                'attribute' => str_replace('_', ' ', VariationTree::attributeNames([$path[$depth]['attribute']])[$path[$depth]['attribute']] ?? ''),
+                'keep' => $sizes[0]['id'],
+            ];
+        }
+        $others = array_map([VariationTree::class, 'fullName'], array_values(array_diff_key($paths, array_flip($ids))));
+
+        return view('backend.product.products.partials.variation_delete', compact('product', 'sizes', 'level', 'others'));
     }
 
     public function sku_combination(Request $request)

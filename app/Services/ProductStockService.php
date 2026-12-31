@@ -174,6 +174,9 @@ class ProductStockService
     public function product_duplicate_store($product_stocks , $product_new)
     {
         foreach ($product_stocks as $key => $stock) {
+            if ($stock->isRemoved()) {
+                continue;
+            }
             $product_stock              = new ProductStock;
             $product_stock->product_id  = $product_new->id;
             $product_stock->variant     = $stock->variant;
@@ -350,16 +353,21 @@ class ProductStockService
 
     /**
      * Save the sizes of a product from its variation tree (VariationTree::parse). Only these sizes
-     * are written: nothing is multiplied out, and a saved size is never removed.
+     * are written: nothing is multiplied out, and a saved size goes only when the form asked for it.
      */
     public function saveTree(array $leaves, Product $product): void
     {
         DB::transaction(function () use ($leaves, $product) {
+            $this->removeSizes(array_diff(VariationTree::removedIds(request()->input('variation_tree')), array_column($leaves, 'stock_id')), $product);
+
             foreach ($leaves as $leaf) {
                 $stock = $leaf['stock_id'] !== null
                     ? ProductStock::where('product_id', $product->id)->lockForUpdate()->findOrFail($leaf['stock_id'])
                     : new ProductStock(['product_id' => $product->id]);
 
+                if ($stock->isRemoved()) {
+                    $stock->setHiddenState(0);
+                }
                 if ($leaf['extended']) {
                     $this->moveCartLines($stock, $leaf);
                 }
@@ -372,9 +380,10 @@ class ProductStockService
                 }
 
                 $sku = trim((string) request()->input('sku_' . $leaf['key']));
-                if ($stock->is_hidden) {
+                if ($stock->is_hidden && in_array(trim((string) $stock->sku), ['', '-'], true)) {
                     $stock->sku = '-';
-                } elseif ($sku !== '') {
+                } elseif ($sku !== '' && !($stock->is_hidden && $sku === '-')) {
+                    // Hiding a size does not take its SKU away.
                     // A saved SKU can be replaced, and it cannot be cleared.
                     $stock->sku = $sku;
                 }
@@ -395,9 +404,25 @@ class ProductStockService
             $product->save();
         });
         $product->unsetRelation('stocks');
+        MasterPricing::bumpVersion();
     }
 
-    /** A saved size got a level below it: its cart lines follow it to the new name. */
+    /** A size nothing uses is deleted; one with data anywhere is put away, so that data keeps its size. */
+    private function removeSizes(array $ids, Product $product): void
+    {
+        foreach (ProductStock::where('product_id', $product->id)->whereIn('id', $ids)->lockForUpdate()->get() as $stock) {
+            if ($stock->isRemoved()) {
+                continue;
+            }
+            if (VariationUse::none($product, $stock)) {
+                $stock->delete();
+            } else {
+                $stock->setHiddenState(ProductStock::REMOVED);
+            }
+        }
+    }
+
+    /** A saved size got a level more or less below it: its cart lines follow it to the new name. */
     private function moveCartLines(ProductStock $stock, array $leaf): void
     {
         Cart::where('product_id', $stock->product_id)

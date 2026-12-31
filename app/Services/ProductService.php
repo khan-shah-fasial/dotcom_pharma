@@ -239,7 +239,10 @@ class ProductService
     public function update(array $data, Product $product)
     {
         $collection = collect($data);
-        $this->preserveSavedVariantChoices($product, $collection);
+        // A posted tree lists every value the product still has (VariationTree::choices), deleted ones left out.
+        if (!$collection->get('variation_leaves')) {
+            $this->preserveSavedVariantChoices($product, $collection);
+        }
 
 
 

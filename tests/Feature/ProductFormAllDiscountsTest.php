@@ -69,7 +69,7 @@ class ProductFormAllDiscountsTest extends TestCase
         foreach ($kinds as $kind) {
             $page->assertSee('QA-' . $kind, false);
         }
-        $tree = json_encode(\App\Services\VariationTree::fromProduct($product)['root']);
+        $tree = json_encode(['trees' => \App\Services\VariationTree::fromProduct($product)['trees']]);
         $cards = $this->post(route('products.sku_combination_edit'), ['id' => $product->id, 'variation_tree' => $tree])->assertOk();
         foreach ($kinds as $kind) {
             $cards->assertSee('size-offer-' . $kind, false);

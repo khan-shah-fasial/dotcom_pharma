@@ -303,6 +303,7 @@ class DiscountMasterController extends Controller
         $mode = (string) $request->input('mode', 'sku');
 
         $stocks = ProductStock::query()
+            ->notRemoved()
             ->with('product')
             ->when($query !== '', function ($builder) use ($query, $mode) {
                 $like = '%' . $query . '%';

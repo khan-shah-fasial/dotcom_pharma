@@ -219,7 +219,7 @@ class VariationTreeTest extends TestCase
 
         // Reading the sizes back gives the same tree, and saving it again changes nothing.
         $before = DB::table('product_stocks')->where('product_id', $product->id)->orderBy('id')->get(['id', 'variant', 'id_variant', 'sku', 'is_hidden', 'image'])->all();
-        $this->save($product, VariationTree::fromProduct($product)['root']);
+        $this->save($product, ['trees' => VariationTree::fromProduct($product)['trees']]);
         $this->assertEquals($before, DB::table('product_stocks')->where('product_id', $product->id)->orderBy('id')->get(['id', 'variant', 'id_variant', 'sku', 'is_hidden', 'image'])->all());
     }
 
@@ -267,7 +267,6 @@ class VariationTreeTest extends TestCase
             'the same value twice' => [...$good, $leaf($this->values['A1']->id)],
             'a saved size left out' => [$good[0]],
             'saved sizes swapped' => [$leaf($this->values['A1']->id, $ids['A2']), $leaf($this->values['A2']->id, $ids['A1'])],
-            'an attribute used twice in a branch' => [$good[0], ['attribute' => $kind, 'options' => [$leaf($this->values['A1']->id, $ids['A2'])], 'stock_id' => null, 'value' => (string) $this->values['A2']->id]],
             'an empty level' => [$good[0], ['attribute' => (string) $this->attributes['Size']->id, 'options' => [], 'stock_id' => $ids['A2'], 'value' => (string) $this->values['A2']->id]],
         ];
         foreach ($bad as $what => $options) {
@@ -288,6 +287,190 @@ class VariationTreeTest extends TestCase
         $this->assertSame(['A1', 'A2'], $product->fresh()->stocks->pluck('variant')->sort()->values()->all());
     }
 
+    public function test_a_product_can_have_several_trees_and_use_an_attribute_again_lower_down(): void
+    {
+        $product = $this->addProduct(['Kind' => ['A1' => null, 'A2' => ['Size' => ['S' => null]]]]);
+        $before = $product->stocks->keyBy('variant');
+        $kept = ['Kind' => ['A1' => $before['A1']->id, 'A2' => ['Size' => ['S' => $before['A2-S']->id]]]];
+
+        // A second tree, and "Finish" used again under itself.
+        $second = ['Finish' => ['Matt' => ['Size' => ['L' => null]], 'Gloss 2.5' => ['Finish' => ['Matt' => null, 'Gloss 2.5' => null]]]];
+        $trees = ['trees' => [$this->tree($kept), $this->tree($second)]];
+        $form = array_replace($this->editForm($product), ['variation_tree' => json_encode($trees)]);
+        $html = $this->cards($form, $product);
+        $this->assertStringContainsString('QA Finish: Matt', $html);
+        $skus = [];
+        foreach (array_keys($this->fields($html, '/')) as $key) {
+            if (str_starts_with($key, 'sku_n')) {
+                $skus[$key] = 'QA-TREE2-' . count($skus);
+            }
+        }
+        $this->assertCount(3, $skus);
+        $this->save($product, $trees, $skus);
+
+        $product = $product->fresh();
+        $this->assertSame(['A1', 'A2-S', 'Gloss2.5-Gloss2.5', 'Gloss2.5-Matt', 'Matt-L'], $product->stocks->pluck('variant')->sort()->values()->all());
+        $this->assertSame($before['A1']->sku, $before['A1']->fresh()->sku);
+
+        // They read back as two trees with nothing left over, and saving again changes nothing.
+        $read = VariationTree::fromProduct($product);
+        $this->assertCount(2, $read['trees']);
+        $this->assertSame([], $read['loose']);
+        $rows = fn () => DB::table('product_stocks')->where('product_id', $product->id)->orderBy('id')->get(['id', 'variant', 'id_variant', 'sku', 'is_hidden'])->all();
+        $saved = $rows();
+        $this->save($product, ['trees' => $read['trees']]);
+        $this->assertEquals($saved, $rows());
+
+        // The shop asks for the tree first, and a level that uses an attribute again is its own group.
+        $product->stocks->each(fn ($stock) => $this->addLot($stock));
+        $product->forceFill(['published' => 1])->save();
+        $sizes = collect(VariationTree::shopSizes($product->fresh()))->keyBy('stock_id');
+        $this->assertSame(['QA Finish', 'QA Kind'], $sizes->map(fn ($size) => $size['steps'][0]['label'])->unique()->sort()->values()->all());
+        foreach ($sizes as $size) {
+            $keys = array_column($size['steps'], 'key');
+            $this->assertSame($keys, array_unique($keys));
+        }
+        $this->get(route('product', $product->slug))->assertOk()->assertSee('variation_tree_start', false);
+        $again = $product->stocks->firstWhere('variant', 'Gloss2.5-Matt');
+        $this->post(route('products.variant_price'), ['id' => $product->id, 'quantity' => 1, 'product_stock_id' => $again->id])
+            ->assertOk()->assertJson(['variation' => 'Gloss2.5-Matt', 'sku' => $again->sku, 'in_stock' => 1]);
+        $this->post(route('cart.addToCart'), ['id' => $product->id, 'quantity' => 1, 'product_stock_id' => $again->id, 'batch_id' => $again->batches()->value('id')])->assertOk();
+        $this->assertSame('Gloss2.5-Matt', Cart::where('product_id', $product->id)->latest('id')->value('variation'));
+
+        // Refused: two trees with one start, an empty extra tree, and a saved tree left out.
+        foreach ([[$this->tree($kept), $this->tree(['Kind' => ['A1' => null]])], [...$read['trees'], $this->tree(null)], [$read['trees'][0]]] as $bad) {
+            try {
+                VariationTree::parse(json_encode(['trees' => $bad]), $product);
+                $this->fail('Accepted bad trees.');
+            } catch (InvalidArgumentException $exception) {
+                $this->assertNotSame('', $exception->getMessage());
+            }
+        }
+    }
+
+    /** The trees of this product without some values, as the form posts them after "Delete". */
+    private function without(Product $product, array $ids): array
+    {
+        $drop = function (array $node) use (&$drop, $ids) {
+            $node['options'] = array_values(array_filter(array_map($drop, $node['options']), fn ($option) => $option['attribute'] !== null || !in_array($option['stock_id'], $ids, true)));
+
+            return $node;
+        };
+
+        return ['trees' => array_map($drop, VariationTree::fromProduct($product)['trees']), 'removed' => $ids];
+    }
+
+    private function discountOn(ProductStock $stock): int
+    {
+        return DB::table('discount_masters')->insertGetId([
+            'applied_on' => 'sku', 'product_id' => $stock->product_id, 'product_stock_id' => $stock->id, 'discount_type' => 'productwise',
+            'discount_code' => 'QA-DEL', 'value_percent' => 5, 'value_type' => 'percent', 'qty_slab_from' => 1, 'role_key' => 'customer', 'status' => 1,
+            'from_date' => now()->subDay()->toDateString(), 'to_date' => now()->addMonth()->toDateString(), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    public function test_deleting_a_size_keeps_its_data_in_the_masters_and_it_can_come_back(): void
+    {
+        $product = $this->addProduct(self::UNEVEN);
+        $used = $product->stocks->firstWhere('variant', 'A1-L');
+        $unused = $product->stocks->firstWhere('variant', 'A1-M');
+        $lot = $this->addLot($used);
+        $discount = $this->discountOn($used);
+        $master = DB::table('batch_masters')->insertGetId(['product_id' => $product->id, 'product_stock_id' => $used->id, 'batch_code' => 'QA-MASTER', 'qty' => 7, 'created_at' => now(), 'updated_at' => now()]);
+        $product->forceFill(['published' => 1])->save();
+
+        // The box: full name, SKU, where the data is, and that it stays.
+        $box = $this->post(route('products.variation_delete'), ['id' => $product->id, 'stock_ids' => [$used->id]])->assertOk();
+        $box->assertSee('QA Kind: A1 › QA Size: L')->assertSee($product->name)->assertSee($used->sku)->assertSee('QA-LOT-' . $used->id)->assertSee('40')
+            ->assertSee('Stock not in Batch Master')->assertSee('QA-MASTER')
+            ->assertSee('QA-DEL')->assertSee('data-answer="hide"', false)->assertSee('data-answer="delete"', false)->assertSee('data-answer="cancel"', false);
+        $this->post(route('products.variation_delete'), ['id' => $product->id, 'stock_ids' => [$unused->id]])->assertOk()->assertDontSee('data-answer="hide"', false);
+
+        // A size missing from the post without being asked for is still refused.
+        $post = $this->without($product, [$used->id, $unused->id]);
+        try {
+            VariationTree::parse(json_encode(['trees' => $post['trees']]), $product->fresh());
+            $this->fail('A size went missing without a question.');
+        } catch (InvalidArgumentException) {
+        }
+
+        $this->save($product, $post);
+        $product = $product->fresh();
+        $this->assertNull(ProductStock::find($unused->id), 'Nothing used it, so it is gone.');
+        $this->assertTrue($used->fresh()->isRemoved());
+        $this->assertSame($used->sku, $used->fresh()->sku);
+        $this->assertSame([40, $used->id], [(int) $lot->fresh()->qty, (int) $lot->fresh()->product_stock_id]);
+        $this->assertSame($used->id, (int) DB::table('discount_masters')->where('id', $discount)->value('product_stock_id'));
+        $this->assertNotContains('L', json_decode($product->choice_options, true)[1]['values'], 'Filters no longer list it.');
+        $this->assertContains('M', json_decode($product->choice_options, true)[1]['values'], 'A2 still has M.');
+
+        // Gone from the form and the shop; still named in the masters, and not offered for new entries.
+        $this->assertNotContains($used->id, array_keys(VariationTree::fromProduct($product)['paths']));
+        $this->assertNotContains($used->id, array_column(VariationTree::shopSizes($product), 'stock_id'));
+        $this->assertFalse(VariationTree::requestedSize($product, new \Illuminate\Http\Request(['product_stock_id' => $used->id])));
+        $this->assertStringContainsString('Removed', $used->fresh()->expandedVariantLabel());
+        $this->assertEquals([$used->id, 7], [DB::table('batch_masters')->where('id', $master)->value('product_stock_id'), DB::table('batch_masters')->where('id', $master)->value('qty')]);
+        $this->get(route('discount_masters.index', ['search' => 'QA-DEL']))->assertOk()->assertSee('[Removed]');
+        $this->get(route('batch_masters.index', ['sku' => $used->sku]))->assertOk()->assertSee('QA-MASTER')->assertSee('[Removed]');
+        foreach (['batch_masters', 'discount_masters', 'tax_masters'] as $master) {
+            $route = collect(\Illuminate\Support\Facades\Route::getRoutes())->first(fn ($route) => str_starts_with((string) $route->getName(), $master . '.') && str_contains((string) $route->getActionName(), '@lookupStocks'));
+            if ($route) {
+                $found = $this->call(in_array('GET', $route->methods(), true) ? 'GET' : 'POST', '/' . $route->uri(), ['q' => $used->sku, 'product_id' => $product->id]);
+                $this->assertNotContains($used->id, array_column((array) $found->json(), 'id'), $master);
+            }
+        }
+        $this->get(route('products.admin.edit', ['id' => $product->id]))->assertOk()->assertSee('QA Kind: A1 \u203a QA Size: L', false)
+            // The diagram has it too, with its SKU and stock.
+            ->assertSee('id="variation-diagram"', false)->assertSee('"' . $used->id . '":{"sku":"' . $used->sku . '","pieces":40,"hidden":true', false);
+
+        // The same value picked again is the old size back, with everything it had.
+        $root = $this->tree(['Kind' => [
+            'A1' => ['Size' => ['S' => $product->stocks->firstWhere('variant', 'A1-S')->id, 'L' => null]],
+            'A2' => ['Size' => ['S' => $product->stocks->firstWhere('variant', 'A2-S')->id, 'M' => $product->stocks->firstWhere('variant', 'A2-M')->id]],
+        ]]);
+        $this->save($product, $root);
+        $this->assertSame([0, $used->sku], [(int) DB::table('product_stocks')->where('id', $used->id)->value('is_hidden'), $used->fresh()->sku]);
+        $this->assertSame(1, ProductStock::where('product_id', $product->id)->where('variant', 'A1-L')->count());
+        $this->assertContains($used->id, array_column(VariationTree::shopSizes($product->fresh()), 'stock_id'));
+    }
+
+    public function test_taking_a_level_off_keeps_the_value_above_with_its_stock_and_carts(): void
+    {
+        $product = $this->addProduct(['Kind' => ['A1' => ['Size' => ['S' => null, 'M' => null]], 'A2' => null]]);
+        [$small, $keep, $other] = array_map(fn ($name) => $product->stocks->firstWhere('variant', $name), ['A1-S', 'A1-M', 'A2']);
+        $lot = $this->addLot($keep);
+        $discount = $this->discountOn($keep);
+        $user = User::where('user_type', 'customer')->firstOrFail();
+        $cart = Cart::create(['user_id' => $user->id, 'product_id' => $product->id, 'variation' => 'A1-M', 'id_variant' => $keep->id_variant, 'batch_id' => $lot->id, 'quantity' => 2, 'price' => 1]);
+
+        // The box says A1 stays and picks the size with the stock by itself.
+        $this->post(route('products.variation_delete'), ['id' => $product->id, 'stock_ids' => [$small->id, $keep->id], 'level' => 1, 'depth' => 1])
+            ->assertOk()->assertSee('data-keep="' . $keep->id . '"', false)->assertSee('data-go="[' . $small->id . ']"', false)->assertSee('QA Kind: A1');
+
+        $this->save($product, $this->tree(['Kind' => ['A1' => $keep->id, 'A2' => $other->id]]) + ['removed' => [$small->id]]);
+        $this->assertSame(['A1', 'A2'], ProductStock::where('product_id', $product->id)->pluck('variant')->sort()->values()->all());
+        $after = $keep->fresh();
+        $this->assertSame(['A1', (string) $this->values['A1']->id, $keep->sku], [$after->variant, $after->id_variant, $after->sku]);
+        $this->assertSame($keep->id, (int) $lot->fresh()->product_stock_id);
+        $this->assertSame($keep->id, (int) DB::table('discount_masters')->where('id', $discount)->value('product_stock_id'));
+        $this->assertSame(['A1', $after->id_variant], [$cart->fresh()->variation, $cart->fresh()->id_variant]);
+        $this->assertSame([(string) $this->attributes['Kind']->id], array_column(json_decode($product->fresh()->choice_options, true), 'attribute_id'), 'The wrong attribute is off the product.');
+    }
+
+    public function test_the_last_size_cannot_be_deleted_and_hiding_keeps_the_sku(): void
+    {
+        $product = $this->addProduct(['Kind' => ['A1' => null, 'A2' => null]]);
+        $ids = $product->stocks->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $before = DB::table('product_stocks')->where('product_id', $product->id)->get()->all();
+        $form = array_replace($this->editForm($product), ['variation_tree' => json_encode(['trees' => [$this->tree(null)], 'removed' => $ids])]);
+        $this->post(route('products.update', $product->id), $form);
+        $this->assertEquals($before, DB::table('product_stocks')->where('product_id', $product->id)->get()->all());
+
+        $stock = $product->stocks->firstWhere('variant', 'A2');
+        $this->save($product, ['trees' => VariationTree::fromProduct($product)['trees']], ['is_hidden_s' . $stock->id => 1]);
+        $this->assertSame([1, $stock->sku], [(int) DB::table('product_stocks')->where('id', $stock->id)->value('is_hidden'), $stock->fresh()->sku]);
+    }
+
     public function test_hidden_and_odd_sizes_stay_as_they_are(): void
     {
         $product = $this->addProduct(['Kind' => ['A1' => null, 'A2' => null]]);
@@ -305,7 +488,7 @@ class VariationTreeTest extends TestCase
         $this->assertSame('QA saved early', $product->fresh()->meta_title);
         $this->assertSame(1, (int) $hidden->fresh()->is_hidden);
 
-        $this->save($product, VariationTree::fromProduct($product)['root']);
+        $this->save($product, ['trees' => VariationTree::fromProduct($product)['trees']]);
         $this->assertSame(1, (int) $hidden->fresh()->is_hidden);
         $this->assertSame($oddBefore, (array) DB::table('product_stocks')->where('id', $odd->id)->first());
         $this->assertSame(3, ProductStock::where('product_id', $product->id)->count());
@@ -355,7 +538,7 @@ class VariationTreeTest extends TestCase
             foreach ($products as $product) {
                 $tree = VariationTree::fromProduct($product);
                 $this->assertSame($product->stocks->count(), count($tree['paths']) + count($tree['loose']), 'Product ' . $product->id);
-                foreach (VariationTree::parse(json_encode($tree['root']), $product) ?? [] as $leaf) {
+                foreach (VariationTree::parse(json_encode(['trees' => $tree['trees']]), $product) ?? [] as $leaf) {
                     $stock = $product->stocks->firstWhere('id', $leaf['stock_id']);
                     $this->assertNotNull($stock, 'Product ' . $product->id . ' would gain ' . $leaf['variant']);
                     $this->assertSame((string) $stock->variant, $leaf['variant']);

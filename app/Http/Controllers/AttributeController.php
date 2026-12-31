@@ -567,7 +567,13 @@ class AttributeController extends Controller
 
         $valueIds = AttributeValue::where('attribute_id', $attribute->id)->pluck('id')->all();
         if ($valueIds !== []) {
+            // Also a size deleted on the product form: masters and orders still show its values.
             $usage = array_merge($usage, MasterGuard::usage([
+                'product_stocks' => [translate('product variants'), fn ($query) => $query->where(function ($inner) use ($valueIds) {
+                    foreach ($valueIds as $valueId) {
+                        $inner->orWhereRaw("CONCAT('-', id_variant, '-') LIKE ?", ['%-' . $valueId . '-%']);
+                    }
+                })],
                 'size_chart_details' => [translate('size chart rows'), fn ($query) => $query->whereIn('attribute_value_id', $valueIds)],
             ]));
         }
